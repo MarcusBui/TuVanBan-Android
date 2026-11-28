@@ -2,6 +2,7 @@ package vn.tuvanban
 
 import kotlinx.serialization.Serializable
 import java.security.SecureRandom
+import java.text.Normalizer
 import java.time.Instant
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -127,8 +128,6 @@ fun maskDate(s: String): String {
         else -> d
     }
 }
-
-import java.text.Normalizer
 
 /** Chuẩn hóa tiếng Việt không dấu, chữ thường để tìm kiếm linh hoạt. */
 fun foldVi(s: String): String {
