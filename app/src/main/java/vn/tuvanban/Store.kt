@@ -63,11 +63,14 @@ class Store(private val ctx: Context) {
         }
     }
 
-    // ---------------------------------------------------------------- bản quyền
+    // ---------------------------------------------------------------- bản quyền & sao lưu
 
     private val licenseFile get() = File(root, "license.key")
+    private val lastBackupFile get() = File(root, "last_backup.txt")
     fun readLicense(): String? = if (licenseFile.exists()) licenseFile.readText() else null
     fun writeLicense(key: String) = licenseFile.writeText(key.trim())
+    fun readLastBackupEpochMs(): Long? = if (lastBackupFile.exists()) lastBackupFile.readText().trim().toLongOrNull() else null
+    fun writeLastBackupEpochMs(ms: Long) = lastBackupFile.writeText(ms.toString())
 
     // ---------------------------------------------------------------- file đính kèm
 
@@ -130,24 +133,27 @@ class Store(private val ctx: Context) {
 
     private fun sha256(b: ByteArray) = MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
 
-    fun exportJson(d: Data, out: OutputStream) {
-        val docs = d.docs.map { doc ->
-            val base = json.encodeToJsonElement(Doc.serializer(), doc).jsonObject
-            val a = readAttachment(doc)
-            if (a == null) base else buildJsonObject {
-                base.forEach { (k, v) -> put(k, v) }
-                put("fileData", "data:${a.mime};base64,${Base64.encodeToString(a.bytes, Base64.NO_WRAP)}")
-                put("fileName", a.name)
-                put("fileType", a.mime)
-            }
+    private fun encodeDocWithAttachment(doc: Doc): JsonObject {
+        val base = json.encodeToJsonElement(Doc.serializer(), doc).jsonObject
+        val a = readAttachment(doc) ?: return base
+        return buildJsonObject {
+            base.forEach { (k, v) -> put(k, v) }
+            put("fileData", "data:${a.mime};base64,${Base64.encodeToString(a.bytes, Base64.NO_WRAP)}")
+            put("fileName", a.name)
+            put("fileType", a.mime)
         }
+    }
+
+    fun exportJson(d: Data, out: OutputStream) {
+        val docs = d.docs.map { encodeDocWithAttachment(it) }
+        val trash = d.trash.map { encodeDocWithAttachment(it) }
         val root = buildJsonObject {
             put("app", "TuVanBan")
             put("format", "tvb-json")
             put("version", 2)
             put("exportedAt", nowIso())
             put("documents", JsonArray(docs))
-            put("trash", json.encodeToJsonElement(ListSerializer(Doc.serializer()), d.trash))
+            put("trash", JsonArray(trash))
             put("types", json.encodeToJsonElement(ListSerializer(String.serializer()), d.types))
             put("fields", json.encodeToJsonElement(ListSerializer(String.serializer()), d.fields))
             put("relations", json.encodeToJsonElement(ListSerializer(Relation.serializer()), d.relations))
@@ -335,6 +341,16 @@ class Store(private val ctx: Context) {
             if (mode == ImportMode.Overwrite) {
                 trash = trashIn.map { applyAttachment(it.doc, it.att) }
                 nTrash = trash.size
+            } else if (trashIn.isNotEmpty()) {
+                val trashIds = trash.map { it.id }.toMutableSet()
+                val addedTrash = mutableListOf<Doc>()
+                for (imp in trashIn) {
+                    if (imp.doc.id in ids || imp.doc.id in trashIds) continue
+                    trashIds.add(imp.doc.id)
+                    addedTrash.add(applyAttachment(imp.doc, imp.att))
+                }
+                trash = addedTrash + trash
+                nTrash = addedTrash.size
             }
             val valid = docs.map { it.id }.toSet()
             val have = rels.map { it.id }.toMutableSet()

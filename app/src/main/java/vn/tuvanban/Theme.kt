@@ -1,18 +1,33 @@
 package vn.tuvanban
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 
-val Brand = Color(0xFF2D5E40)
-val BrandSoft = Color(0xFFDFF3E8)
+val Brand = Color(0xFF1F5136)
+val BrandDark = Color(0xFF163B27)
+val BrandSoft = Color(0xFFE3F2EA)
 val Amber = Color(0xFFD98E04)
-val Blue = Color(0xFF2F6FDB)
+val AmberSoft = Color(0xFFFEF3C7)
+val Blue = Color(0xFF2563EB)
+val BlueSoft = Color(0xFFDBEAFE)
 val Danger = Color(0xFFB42318)
-val Muted = Color(0xFF6B7280)
-val Ink = Color(0xFF1F2937)
-val PageBg = Color(0xFFF4F6F5)
+val DangerSoft = Color(0xFFFEE4E2)
+val Muted = Color(0xFF64748B)
+val Ink = Color(0xFF0F172A)
+val PageBg = Color(0xFFF3F6F4)
+val CardBorder = Color(0xFFE2E8F0)
+val ChipBg = Color(0xFFF1F5F9)
+
+private val TvbShapes = Shapes(
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(14.dp),
+    large = RoundedCornerShape(18.dp),
+)
 
 @Composable
 fun TvbTheme(content: @Composable () -> Unit) {
@@ -26,9 +41,12 @@ fun TvbTheme(content: @Composable () -> Unit) {
             onSecondaryContainer = Brand,
             background = PageBg,
             surface = Color.White,
-            surfaceVariant = Color(0xFFF1F3F2),
+            surfaceVariant = ChipBg,
+            outline = CardBorder,
+            outlineVariant = CardBorder,
             error = Danger,
         ),
+        shapes = TvbShapes,
         content = content,
     )
 }

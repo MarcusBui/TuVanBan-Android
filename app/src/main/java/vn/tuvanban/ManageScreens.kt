@@ -4,20 +4,30 @@ package vn.tuvanban
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -25,6 +35,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -32,6 +43,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -58,36 +70,51 @@ fun TrashScreen(vm: AppViewModel) {
     Scaffold(
         topBar = {
             BackTopBar("Thùng rác", onBack = { vm.back() }) {
-                if (trash.isNotEmpty()) TextButton(onClick = { emptyAsk = true }) { Text("DỌN SẠCH", color = Color.White) }
+                if (trash.isNotEmpty()) TextButton(onClick = { emptyAsk = true }) { Text("DỌN SẠCH", color = Color.White, fontWeight = FontWeight.Bold) }
             }
         },
     ) { pad ->
         if (trash.isEmpty()) {
-            Column(Modifier.padding(pad).fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Thùng rác đang trống.", color = Muted)
-            }
+            EmptyState(
+                icon = Icons.Filled.DeleteOutline,
+                title = "Thùng rác đang trống",
+                subtitle = "Các văn bản đã xóa tạm sẽ hiển thị tại đây.",
+                modifier = Modifier.padding(pad),
+            )
         } else {
             LazyColumn(
-                Modifier.padding(pad),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
+                Modifier.padding(pad).fillMaxSize(),
+                contentPadding = PaddingValues(12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 items(trash, key = { it.id }) { d ->
                     Card(
                         colors = CardDefaults.cardColors(containerColor = Color.White),
-                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, CardBorder),
+                        shape = RoundedCornerShape(16.dp),
                     ) {
-                        Column(Modifier.padding(14.dp)) {
-                            Text(d.title, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                "${d.code.ifEmpty { "Chưa có số" }} · Xóa ${(d.deletedAt ?: "").take(10)}",
-                                color = Muted, style = MaterialTheme.typography.bodySmall,
-                            )
-                            Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(onClick = {
-                                    if (vm.findDuplicate(d.code, d.id) != null) restoreAsk = d else vm.restoreDoc(d.id)
-                                }) { Text("Khôi phục") }
-                                OutlinedButton(onClick = { purgeAsk = d }) { Text("Xóa vĩnh viễn", color = Danger) }
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                StatusChip(d.code.ifEmpty { "Chưa có số" }, ChipBg, Ink)
+                                val del = (d.deletedAt ?: "").take(10)
+                                if (del.isNotEmpty()) StatusChip("Xóa ${isoToVn(del).ifEmpty { del }}", DangerSoft, Danger)
+                            }
+                            Text(d.title, fontWeight = FontWeight.SemiBold, color = Ink, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                            Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        if (vm.findDuplicate(d.code, d.id) != null) restoreAsk = d else vm.restoreDoc(d.id)
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                ) {
+                                    Icon(Icons.Filled.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.size(6.dp))
+                                    Text("Khôi phục")
+                                }
+                                OutlinedButton(
+                                    onClick = { purgeAsk = d },
+                                    shape = RoundedCornerShape(10.dp),
+                                ) { Text("Xóa vĩnh viễn", color = Danger) }
                             }
                         }
                     }
@@ -138,23 +165,39 @@ fun CategoriesScreen(vm: AppViewModel) {
     var dialog by remember { mutableStateOf<CatDialog?>(null) }
 
     Scaffold(topBar = { BackTopBar("Danh mục", onBack = { vm.back() }) }) { pad ->
-        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp)) {
+        Column(
+            Modifier
+                .padding(pad)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
             for (isType in listOf(true, false)) {
                 val list = if (isType) vm.data.types else vm.data.fields
-                item {
-                    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                SectionCard {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             if (isType) "LOẠI VĂN BẢN" else "LĨNH VỰC",
-                            fontWeight = FontWeight.Bold, color = Brand, modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Brand,
+                            modifier = Modifier.weight(1f),
                         )
-                        TextButton(onClick = { dialog = CatDialog.Add(isType) }) { Text("+ Thêm") }
+                        TextButton(onClick = { dialog = CatDialog.Add(isType) }) { Text("+ Thêm", fontWeight = FontWeight.Bold) }
                     }
-                }
-                items(list, key = { (if (isType) "t:" else "f:") + it }) { name ->
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("$name  (${vm.usageCount(isType, name)})", modifier = Modifier.weight(1f))
-                        IconButton(onClick = { dialog = CatDialog.Rename(isType, name) }) { Icon(Icons.Filled.Edit, "Đổi tên") }
-                        IconButton(onClick = { dialog = CatDialog.Delete(isType, name) }) { Icon(Icons.Filled.Delete, "Xóa", tint = Danger) }
+                    list.forEachIndexed { idx, name ->
+                        if (idx > 0) HorizontalDivider(color = CardBorder.copy(alpha = 0.6f))
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(name, color = Ink, modifier = Modifier.weight(1f))
+                            StatusChip("${vm.usageCount(isType, name)}", ChipBg, Muted)
+                            IconButton(onClick = { dialog = CatDialog.Rename(isType, name) }) {
+                                Icon(Icons.Filled.Edit, "Đổi tên", tint = Muted, modifier = Modifier.size(18.dp))
+                            }
+                            IconButton(onClick = { dialog = CatDialog.Delete(isType, name) }) {
+                                Icon(Icons.Filled.Delete, "Xóa", tint = Danger, modifier = Modifier.size(18.dp))
+                            }
+                        }
                     }
                 }
             }
@@ -232,35 +275,68 @@ fun BackupScreen(vm: AppViewModel) {
 
     Scaffold(topBar = { BackTopBar("Sao lưu / Khôi phục", onBack = { vm.back() }) }) { pad ->
         Column(
-            Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            Modifier
+                .padding(pad)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text("Định dạng sao lưu tương thích với bản máy tính và bản HTML cũ: sao lưu ở máy này, khôi phục ở máy kia (và ngược lại).", color = Muted)
-            Text("SAO LƯU", fontWeight = FontWeight.Bold, color = Brand)
-            Button(
-                onClick = { zipLauncher.launch("TuVanBan_Backup_${todayStamp()}.zip") },
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = Brand),
-            ) { Text("Sao lưu thông minh (.zip, kèm file đính kèm)") }
-            OutlinedButton(onClick = { jsonLauncher.launch("TuVanBan_Backup_${todayStamp()}.json") }, modifier = Modifier.fillMaxWidth()) {
-                Text("Sao lưu JSON")
+            Text(
+                "Định dạng sao lưu tương thích hoàn toàn với bản máy tính và bản HTML cũ.",
+                color = Muted,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+
+            SectionCard(title = "Sao lưu dữ liệu") {
+                Text("Lần sao lưu gần nhất: ${vm.lastBackupText()}", color = Muted, style = MaterialTheme.typography.bodySmall)
+                Button(
+                    onClick = { zipLauncher.launch("TuVanBan_Backup_${todayStamp()}.zip") },
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Brand, contentColor = Color.White),
+                ) {
+                    Icon(Icons.Filled.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(8.dp))
+                    Text("Sao lưu thông minh (.zip, kèm file)")
+                }
+                OutlinedButton(
+                    onClick = { jsonLauncher.launch("TuVanBan_Backup_${todayStamp()}.json") },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                ) {
+                    Text("Sao lưu JSON")
+                }
             }
-            Text("KHÔI PHỤC / NHẬP TỪ MÁY TÍNH", fontWeight = FontWeight.Bold, color = Brand, modifier = Modifier.padding(top = 12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(selected = !overwrite, onClick = { overwrite = false })
-                Text("GỘP vào kho hiện tại, bỏ qua văn bản trùng số/ký hiệu", modifier = Modifier.weight(1f))
+
+            SectionCard(title = "Khôi phục / Nhập từ máy tính") {
+                ModeOption(
+                    selected = !overwrite,
+                    title = "Gộp vào kho hiện tại",
+                    subtitle = "Giữ dữ liệu đang có, bỏ qua văn bản trùng số/ký hiệu.",
+                    onClick = { overwrite = false },
+                )
+                ModeOption(
+                    selected = overwrite,
+                    title = "Ghi đè toàn bộ kho hiện tại",
+                    subtitle = "Xóa dữ liệu và file đính kèm đang có trước khi nhập.",
+                    onClick = { overwrite = true },
+                )
+                OutlinedButton(
+                    onClick = { importLauncher.launch(arrayOf("*/*")) },
+                    modifier = Modifier.fillMaxWidth().height(46.dp),
+                    shape = RoundedCornerShape(10.dp),
+                ) {
+                    Icon(Icons.Filled.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(8.dp))
+                    Text("Chọn file sao lưu (.zip / .json)...")
+                }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(selected = overwrite, onClick = { overwrite = true })
-                Text("GHI ĐÈ toàn bộ kho hiện tại (xóa dữ liệu và file đính kèm đang có)", modifier = Modifier.weight(1f))
-            }
-            OutlinedButton(onClick = { importLauncher.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
-                Text("Chọn file sao lưu (.zip / .json)...")
-            }
+
             if (vm.busy) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    CircularProgressIndicator(modifier = Modifier.padding(4.dp))
-                    Text("Đang xử lý, vui lòng đợi...")
+                    CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp, color = Brand)
+                    Text("Đang xử lý, vui lòng đợi...", color = Muted)
                 }
             }
         }
@@ -274,5 +350,23 @@ fun BackupScreen(vm: AppViewModel) {
             confirmButton = { TextButton(onClick = { overwriteAsk = null; vm.importBackup(uri, ImportMode.Overwrite) }) { Text("Ghi đè", color = Danger) } },
             dismissButton = { TextButton(onClick = { overwriteAsk = null }) { Text("Hủy") } },
         )
+    }
+}
+
+@Composable
+private fun ModeOption(selected: Boolean, title: String, subtitle: String, onClick: () -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().clickable { onClick() },
+        shape = RoundedCornerShape(10.dp),
+        color = if (selected) BrandSoft else ChipBg,
+        border = BorderStroke(1.dp, if (selected) Brand.copy(alpha = 0.4f) else CardBorder),
+    ) {
+        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            RadioButton(selected = selected, onClick = onClick)
+            Column(Modifier.weight(1f)) {
+                Text(title, fontWeight = FontWeight.SemiBold, color = Ink)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Muted)
+            }
+        }
     }
 }

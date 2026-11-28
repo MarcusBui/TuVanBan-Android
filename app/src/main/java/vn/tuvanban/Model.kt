@@ -128,8 +128,25 @@ fun maskDate(s: String): String {
     }
 }
 
+import java.text.Normalizer
+
+/** Chuẩn hóa tiếng Việt không dấu, chữ thường để tìm kiếm linh hoạt. */
+fun foldVi(s: String): String {
+    if (s.isEmpty()) return ""
+    val nfd = Normalizer.normalize(s, Normalizer.Form.NFD)
+    val sb = StringBuilder(nfd.length)
+    for (c in nfd) {
+        when {
+            Character.getType(c) == Character.NON_SPACING_MARK.toInt() -> {}
+            c == 'đ' || c == 'Đ' -> sb.append('d')
+            else -> sb.append(c.lowercaseChar())
+        }
+    }
+    return sb.toString()
+}
+
 fun haystack(d: Doc): String =
-    listOf(d.title, d.code, d.issuer, d.signer, d.position, d.note).filter { it.isNotEmpty() }.joinToString(" ").lowercase()
+    foldVi(listOf(d.title, d.code, d.issuer, d.signer, d.position, d.note).filter { it.isNotEmpty() }.joinToString(" "))
 
 fun guessMime(name: String): String {
     val ext = name.substringAfterLast('.', "").lowercase()

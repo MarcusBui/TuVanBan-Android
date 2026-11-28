@@ -8,29 +8,45 @@ import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -39,7 +55,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -98,52 +116,143 @@ fun DetailScreen(vm: AppViewModel, id: String) {
         },
     ) { pad ->
         Column(
-            Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier
+                .padding(pad)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text(doc.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Brand)
-            Text("Số ký hiệu: ${doc.code.ifEmpty { "Chưa cập nhật" }}", color = Muted)
+            // ---- Tiêu đề & trạng thái ----
+            SectionCard {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    StatusChip(doc.code.ifEmpty { "Chưa có số" }, ChipBg, Ink)
+                    if (doc.type.isNotEmpty()) StatusChip(doc.type, BlueSoft, Blue)
+                    Spacer(Modifier.weight(1f))
+                    IconButton(onClick = { vm.toggleStar(doc.id) }, modifier = Modifier.size(36.dp)) {
+                        Icon(
+                            if (doc.starred) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                            "Quan trọng",
+                            tint = if (doc.starred) Amber else Muted,
+                        )
+                    }
+                    IconButton(onClick = { vm.toggleFrequent(doc.id) }, modifier = Modifier.size(36.dp)) {
+                        Icon(
+                            if (doc.frequent) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                            "Thường dùng",
+                            tint = if (doc.frequent) Blue else Muted,
+                        )
+                    }
+                }
+                Text(
+                    doc.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = Ink,
+                )
+            }
 
-            if (doc.hasFile) {
-                Text("Đính kèm: ${doc.fileName ?: ""}", fontWeight = FontWeight.SemiBold)
-                Button(
-                    onClick = { openOrShare(ctx, vm, doc, share = false) },
+            // ---- File đính kèm ----
+            SectionCard(title = "Tệp đính kèm") {
+                if (doc.hasFile) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Filled.AttachFile, contentDescription = null, tint = Brand, modifier = Modifier.size(18.dp))
+                        Text(doc.fileName ?: "tep_dinh_kem", fontWeight = FontWeight.Medium, color = Ink)
+                    }
+                    Button(
+                        onClick = { openOrShare(ctx, vm, doc, share = false) },
+                        modifier = Modifier.fillMaxWidth().height(46.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Brand, contentColor = Color.White),
+                    ) {
+                        Icon(Icons.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.size(8.dp))
+                        Text("Xem toàn văn")
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { saveLauncher.launch(makeDownloadName(doc)) },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.size(6.dp))
+                            Text("Lưu về máy")
+                        }
+                        OutlinedButton(
+                            onClick = { openOrShare(ctx, vm, doc, share = true) },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.size(6.dp))
+                            Text("Chia sẻ")
+                        }
+                    }
+                } else {
+                    Text("Văn bản này chưa có file đính kèm.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+
+            // ---- Thông tin chi tiết ----
+            SectionCard(title = "Thông tin chi tiết") {
+                InfoRow("Loại văn bản", doc.type)
+                HorizontalDivider(color = CardBorder.copy(alpha = 0.6f))
+                InfoRow("Lĩnh vực", doc.field)
+                HorizontalDivider(color = CardBorder.copy(alpha = 0.6f))
+                InfoRow("Cơ quan ban hành", doc.issuer)
+                HorizontalDivider(color = CardBorder.copy(alpha = 0.6f))
+                InfoRow("Ngày ban hành", formatDate(doc.date).takeIf { it != "---" } ?: "")
+                HorizontalDivider(color = CardBorder.copy(alpha = 0.6f))
+                InfoRow("Người ký", doc.signer)
+                HorizontalDivider(color = CardBorder.copy(alpha = 0.6f))
+                InfoRow("Chức vụ", doc.position)
+                if (doc.note.isNotEmpty()) {
+                    HorizontalDivider(color = CardBorder.copy(alpha = 0.6f))
+                    InfoRow("Ghi chú", doc.note)
+                }
+            }
+
+            // ---- Liên kết ----
+            SectionCard(title = "Văn bản liên quan") {
+                val rels = vm.data.relations.filter { it.from == doc.id || it.to == doc.id }.mapNotNull { r ->
+                    val out = r.from == doc.id
+                    val other = vm.docById(if (out) r.to else r.from) ?: return@mapNotNull null
+                    val base = relLabel(r.type)
+                    val label = if (out) base else "Được ${base.lowercase()}"
+                    Triple(other, label, r)
+                }
+                if (rels.isEmpty()) {
+                    Text("Chưa có liên kết nào.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                }
+                rels.forEach { (other, label, _) ->
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().clickable { vm.push(Screen.Detail(other.id)) },
+                        shape = RoundedCornerShape(10.dp),
+                        color = ChipBg,
+                        border = BorderStroke(1.dp, CardBorder),
+                    ) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(Icons.Filled.Link, contentDescription = null, tint = Brand, modifier = Modifier.size(14.dp))
+                                Text(label, color = Brand, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                            }
+                            Text(other.code.ifEmpty { other.title }, color = Ink, fontWeight = FontWeight.SemiBold)
+                            Text(other.title, maxLines = 2, style = MaterialTheme.typography.bodySmall, color = Muted)
+                        }
+                    }
+                }
+                OutlinedButton(
+                    onClick = { relDialog = true },
                     modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = Brand),
-                ) { Text("Xem toàn văn (ứng dụng mặc định)") }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { saveLauncher.launch(makeDownloadName(doc)) }, modifier = Modifier.weight(1f)) { Text("Lưu về máy") }
-                    OutlinedButton(onClick = { openOrShare(ctx, vm, doc, share = true) }, modifier = Modifier.weight(1f)) { Text("Chia sẻ") }
-                }
-            } else {
-                Text("Văn bản này chưa có file đính kèm.", color = Muted)
-            }
-
-            InfoRow("Loại văn bản", doc.type)
-            InfoRow("Lĩnh vực", doc.field)
-            InfoRow("Cơ quan ban hành", doc.issuer)
-            InfoRow("Ngày ban hành", formatDate(doc.date).takeIf { it != "---" } ?: "")
-            InfoRow("Người ký", doc.signer)
-            InfoRow("Chức vụ", doc.position)
-            InfoRow("Ghi chú", doc.note)
-
-            Text("Quan hệ với văn bản khác", fontWeight = FontWeight.SemiBold)
-            val rels = vm.data.relations.filter { it.from == doc.id || it.to == doc.id }.mapNotNull { r ->
-                val out = r.from == doc.id
-                val other = vm.docById(if (out) r.to else r.from) ?: return@mapNotNull null
-                val base = relLabel(r.type)
-                val label = if (out) base else "Được ${base.lowercase()}"
-                Triple(other, label, r)
-            }
-            if (rels.isEmpty()) Text("Chưa có liên kết", color = Muted)
-            rels.forEach { (other, label, _) ->
-                Column(Modifier.fillMaxWidth().clickable { vm.push(Screen.Detail(other.id)) }.padding(vertical = 4.dp)) {
-                    Text(label, color = Muted, style = MaterialTheme.typography.labelMedium)
-                    Text(other.code.ifEmpty { other.title }, color = Brand, fontWeight = FontWeight.SemiBold)
-                    Text(other.title, maxLines = 2, style = MaterialTheme.typography.bodySmall)
+                    shape = RoundedCornerShape(10.dp),
+                ) {
+                    Text("+ Quản lý liên kết")
                 }
             }
-            TextButton(onClick = { relDialog = true }) { Text("+ Quản lý liên kết") }
         }
     }
 
@@ -163,9 +272,9 @@ fun DetailScreen(vm: AppViewModel, id: String) {
 
 @Composable
 private fun InfoRow(label: String, value: String) {
-    Column {
-        Text(label, color = Muted, style = MaterialTheme.typography.labelMedium)
-        Text(value.ifEmpty { "---" })
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(label, color = Muted, style = MaterialTheme.typography.labelSmall)
+        Text(value.ifEmpty { "---" }, color = if (value.isEmpty()) Muted else Ink, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -177,7 +286,7 @@ private fun RelationsDialog(vm: AppViewModel, doc: Doc, onDismiss: () -> Unit) {
     var target by remember { mutableStateOf<Doc?>(null) }
     var msg by remember { mutableStateOf("") }
 
-    val flt = filter.trim().lowercase()
+    val flt = foldVi(filter.trim())
     val cands = vm.data.docs.filter { it.id != doc.id && (flt.isEmpty() || haystack(it).contains(flt)) }.take(15)
     val existing = vm.data.relations.filter { it.from == doc.id || it.to == doc.id }.mapNotNull { r ->
         val out = r.from == doc.id
@@ -225,7 +334,7 @@ private fun RelationsDialog(vm: AppViewModel, doc: Doc, onDismiss: () -> Unit) {
                 Text("Liên kết hiện có", fontWeight = FontWeight.SemiBold)
                 if (existing.isEmpty()) Text("Chưa có liên kết nào.", color = Muted)
                 existing.forEach { (r, label, other) ->
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text("$label: ${other.code.ifEmpty { other.title }}", modifier = Modifier.weight(1f), maxLines = 2)
                         TextButton(onClick = { vm.removeRelation(r.id) }) { Text("Gỡ", color = Danger) }
                     }

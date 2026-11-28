@@ -2,8 +2,14 @@ package vn.tuvanban
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Matrix
+import android.graphics.Paint
 import android.graphics.pdf.PdfRenderer
+import android.media.ExifInterface
 import android.os.ParcelFileDescriptor
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
@@ -33,10 +39,12 @@ object Extractor {
                 "pdf" -> ocrPdf(file) to "OCR PDF"
                 "png", "jpg", "jpeg", "bmp", "webp", "gif" -> {
                     val bmp = decodeImage(file)
+                    val pre = preprocessForOcr(bmp)
+                    if (pre !== bmp) bmp.recycle()
                     val t = try {
-                        ocr(bmp)
+                        ocr(pre)
                     } finally {
-                        bmp.recycle()
+                        pre.recycle()
                     }
                     t to "OCR ảnh"
                 }
@@ -69,12 +77,48 @@ object Extractor {
         var sample = 1
         while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 3000) sample *= 2
         val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-        return BitmapFactory.decodeFile(f.path, opts) ?: error("Không đọc được ảnh.")
+        val raw = BitmapFactory.decodeFile(f.path, opts) ?: error("Không đọc được ảnh.")
+        val rot = runCatching {
+            when (ExifInterface(f.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                else -> 0f
+            }
+        }.getOrDefault(0f)
+        if (rot == 0f) return raw
+        val m = Matrix().apply { postRotate(rot) }
+        val rotated = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true)
+        if (rotated !== raw) raw.recycle()
+        return rotated
+    }
+
+    /** Chuyển ảnh xám và tăng nhẹ độ tương phản giúp ML Kit nhận dấu tiếng Việt tốt hơn. */
+    private fun preprocessForOcr(src: Bitmap): Bitmap {
+        val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        val cm = ColorMatrix().apply { setSaturation(0f) }
+        val contrast = 1.25f
+        val translate = (-0.5f * contrast + 0.5f) * 255f
+        cm.postConcat(
+            ColorMatrix(
+                floatArrayOf(
+                    contrast, 0f, 0f, 0f, translate,
+                    0f, contrast, 0f, 0f, translate,
+                    0f, 0f, contrast, 0f, translate,
+                    0f, 0f, 0f, 1f, 0f,
+                ),
+            ),
+        )
+        val paint = Paint().apply { colorFilter = ColorMatrixColorFilter(cm) }
+        canvas.drawBitmap(src, 0f, 0f, paint)
+        return out
     }
 
     /** OCR trang đầu (số, ngày, tiêu đề, cơ quan) và trang cuối (người ký). */
     private suspend fun ocrPdf(f: File): String {
         val bitmaps = mutableListOf<Bitmap>()
+        var extraPage: Bitmap? = null
         val pfd = ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY)
         val renderer = try {
             PdfRenderer(pfd)
@@ -87,6 +131,7 @@ object Extractor {
             if (n == 0) error("PDF không có trang nào.")
             val idx = if (n > 1) listOf(0, n - 1) else listOf(0)
             for (i in idx) bitmaps.add(renderPage(renderer, i))
+            if (n >= 3) extraPage = renderPage(renderer, 1)
         } finally {
             renderer.close()
             pfd.close()
@@ -94,8 +139,12 @@ object Extractor {
         val sb = StringBuilder()
         try {
             for (b in bitmaps) sb.append(ocr(b)).append('\n')
+            if (extraPage != null && sb.count { it.isLetterOrDigit() } < 40) {
+                sb.append(ocr(extraPage)).append('\n')
+            }
         } finally {
             bitmaps.forEach { it.recycle() }
+            extraPage?.recycle()
         }
         return sb.toString()
     }
@@ -103,7 +152,7 @@ object Extractor {
     private fun renderPage(r: PdfRenderer, index: Int): Bitmap {
         val page = r.openPage(index)
         try {
-            val w = 1800
+            val w = 2000
             val h = (page.height * (w.toFloat() / page.width)).toInt().coerceAtLeast(1)
             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             bmp.eraseColor(Color.WHITE)

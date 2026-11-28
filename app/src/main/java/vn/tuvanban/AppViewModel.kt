@@ -15,6 +15,14 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.Executors
 
+enum class SortOrder(val label: String) {
+    UPDATED_DESC("Mới cập nhật"),
+    DATE_DESC("Ngày ban hành (mới nhất)"),
+    DATE_ASC("Ngày ban hành (cũ nhất)"),
+    CODE_ASC("Số / ký hiệu (A–Z)"),
+    TITLE_ASC("Tên văn bản (A–Z)"),
+}
+
 sealed interface Screen {
     object Home : Screen
     data class Detail(val id: String) : Screen
@@ -66,6 +74,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var fField by mutableStateOf("")
     var fIssuer by mutableStateOf("")
     var fYear by mutableStateOf("")
+    var sortOrder by mutableStateOf(SortOrder.UPDATED_DESC)
 
     // ---- thông báo ----
     var toast by mutableStateOf<String?>(null)
@@ -74,6 +83,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var ocrBusy by mutableStateOf(false)
         private set
+    var lastBackupMs by mutableStateOf(store.readLastBackupEpochMs())
+        private set
+    var backupReminderDismissed by mutableStateOf(false)
 
     init {
         store.readLicense()?.let { applyLicense(it, silent = true) }
@@ -121,7 +133,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         saver.execute {
             try {
                 store.save(d)
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                viewModelScope.launch {
+                    toast = "Lỗi lưu dữ liệu: ${e.message ?: "không rõ nguyên nhân"}"
+                }
             }
         }
     }
@@ -129,8 +144,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun mutate(f: (Data) -> Data) = commit(f(data))
 
     fun filtered(): List<Doc> {
-        val kw = query.trim().lowercase()
-        return data.docs.filter { d ->
+        val kw = foldVi(query.trim())
+        val base = data.docs.filter { d ->
             (tab != 1 || d.starred) &&
                 (tab != 2 || d.frequent) &&
                 (fType.isEmpty() || d.type == fType) &&
@@ -139,10 +154,33 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 (fYear.isEmpty() || d.date.startsWith(fYear)) &&
                 (kw.isEmpty() || haystack(d).contains(kw))
         }
+        return when (sortOrder) {
+            SortOrder.UPDATED_DESC -> base
+            SortOrder.DATE_DESC -> base.sortedWith(compareByDescending<Doc> { it.date.ifEmpty { "0000-00-00" } }.thenByDescending { it.updatedAt })
+            SortOrder.DATE_ASC -> base.sortedWith(compareBy<Doc> { it.date.ifEmpty { "9999-99-99" } }.thenByDescending { it.updatedAt })
+            SortOrder.CODE_ASC -> base.sortedBy { foldVi(it.code).ifEmpty { "zzzz" } }
+            SortOrder.TITLE_ASC -> base.sortedBy { foldVi(it.title) }
+        }
     }
 
     fun clearFilters() {
-        query = ""; fType = ""; fField = ""; fIssuer = ""; fYear = ""
+        query = ""; fType = ""; fField = ""; fIssuer = ""; fYear = ""; sortOrder = SortOrder.UPDATED_DESC
+    }
+
+    fun hasActiveFilters(): Boolean =
+        query.isNotEmpty() || fType.isNotEmpty() || fField.isNotEmpty() || fIssuer.isNotEmpty() || fYear.isNotEmpty() || sortOrder != SortOrder.UPDATED_DESC
+
+    fun needsBackupReminder(): Boolean {
+        if (backupReminderDismissed || data.docs.isEmpty()) return false
+        val last = lastBackupMs ?: return data.docs.size >= 5
+        val days = (System.currentTimeMillis() - last) / 86_400_000L
+        return days >= 30
+    }
+
+    fun lastBackupText(): String {
+        val ms = lastBackupMs ?: return "Chưa từng sao lưu"
+        val date = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+        return isoToVn(date.toString()).ifEmpty { "Đã sao lưu" }
     }
 
     fun toggleStar(id: String) = mutate { d -> d.copy(docs = d.docs.map { if (it.id == id) it.copy(starred = !it.starred) else it }) }
@@ -327,6 +365,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }.isSuccess
             }
             busy = false
+            if (ok) {
+                val now = System.currentTimeMillis()
+                lastBackupMs = now
+                backupReminderDismissed = false
+                saver.execute { runCatching { store.writeLastBackupEpochMs(now) } }
+            }
             infoDialog = if (ok) "Đã sao lưu ${snapshot.docs.size} văn bản + ${snapshot.trash.size} trong thùng rác." else "Sao lưu thất bại."
         }
     }

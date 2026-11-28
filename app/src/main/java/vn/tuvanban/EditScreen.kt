@@ -5,25 +5,36 @@ package vn.tuvanban
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -34,6 +45,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -153,71 +165,174 @@ fun EditScreen(vm: AppViewModel, id: String?) {
         topBar = {
             BackTopBar(if (id == null) "Thêm văn bản mới" else "Chỉnh sửa văn bản", onBack = { vm.back() }) {
                 TextButton(onClick = { trySave() }, enabled = !saving) {
-                    Text("LƯU", color = androidx.compose.ui.graphics.Color.White, fontWeight = FontWeight.Bold)
+                    Text("LƯU", color = Color.White, fontWeight = FontWeight.Bold)
                 }
             }
         },
     ) { pad ->
         Column(
-            Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            Modifier
+                .padding(pad)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            OutlinedTextField(code, { code = it }, label = { Text("Số / ký hiệu") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(title, { title = it }, label = { Text("Tên văn bản / Trích yếu *") }, minLines = 3, modifier = Modifier.fillMaxWidth())
-            PickerField("Loại văn bản", type, vm.data.types, "(chưa chọn)") { type = it }
-            PickerField("Lĩnh vực", field, vm.data.fields, "(chưa chọn)") { field = it }
-            OutlinedTextField(issuer, { issuer = it }, label = { Text("Cơ quan ban hành") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            val issuers = vm.data.issuers()
-            if (issuers.isNotEmpty()) {
-                PickerField("Gợi ý cơ quan đã dùng", "", issuers, "Chọn nhanh từ danh sách") { if (it.isNotEmpty()) issuer = it }
+            SectionCard(title = "Thông tin cơ bản") {
+                OutlinedTextField(
+                    code, { code = it },
+                    label = { Text("Số / ký hiệu") }, singleLine = true,
+                    shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    title, { title = it },
+                    label = { Text("Tên văn bản / Trích yếu *") }, minLines = 3,
+                    shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth(),
+                )
+                PickerField("Loại văn bản", type, vm.data.types, "(chưa chọn)") { type = it }
+                PickerField("Lĩnh vực", field, vm.data.fields, "(chưa chọn)") { field = it }
             }
-            OutlinedTextField(signer, { signer = it }, label = { Text("Người ký") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(position, { position = it }, label = { Text("Chức vụ") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(
-                date, { date = maskDate(it); dateIsDefault = false },
-                label = { Text("Ngày ban hành (dd/mm/yyyy)") }, singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(note, { note = it }, label = { Text("Ghi chú") }, minLines = 3, modifier = Modifier.fillMaxWidth())
 
-            Text("File đính kèm", style = MaterialTheme.typography.labelMedium, color = Muted)
-            Text(shownFile.ifEmpty { "(chưa có)" })
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { picker.launch(arrayOf("*/*")) }) { Text("Chọn file...") }
+            SectionCard(title = "Cơ quan & Ký duyệt") {
+                OutlinedTextField(
+                    issuer, { issuer = it },
+                    label = { Text("Cơ quan ban hành") }, singleLine = true,
+                    shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth(),
+                )
+                val issuers = vm.data.issuers()
+                if (issuers.isNotEmpty()) {
+                    PickerField("Gợi ý cơ quan đã dùng", "", issuers, "Chọn nhanh từ danh sách") { if (it.isNotEmpty()) issuer = it }
+                }
+                OutlinedTextField(
+                    signer, { signer = it },
+                    label = { Text("Người ký") }, singleLine = true,
+                    shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    position, { position = it },
+                    label = { Text("Chức vụ") }, singleLine = true,
+                    shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    date, { date = maskDate(it); dateIsDefault = false },
+                    label = { Text("Ngày ban hành (dd/mm/yyyy)") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            SectionCard(title = "File đính kèm & Nhận diện tự động") {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = ChipBg,
+                    border = BorderStroke(1.dp, CardBorder),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(Icons.Filled.AttachFile, contentDescription = null, tint = if (shownFile.isNotEmpty()) Brand else Muted, modifier = Modifier.size(18.dp))
+                        Text(
+                            shownFile.ifEmpty { "Chưa có file đính kèm" },
+                            color = if (shownFile.isNotEmpty()) Ink else Muted,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { picker.launch(arrayOf("*/*")) }, shape = RoundedCornerShape(10.dp)) {
+                        Icon(Icons.Filled.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.size(6.dp))
+                        Text("Chọn file...")
+                    }
+                    if (shownFile.isNotEmpty()) {
+                        OutlinedButton(
+                            onClick = { newFile = null; removeFile = true },
+                            shape = RoundedCornerShape(10.dp),
+                        ) { Text("Gỡ file", color = Danger) }
+                    }
+                }
                 if (shownFile.isNotEmpty()) {
-                    OutlinedButton(onClick = { newFile = null; removeFile = true }) { Text("Gỡ file", color = Danger) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = autoOcr, onCheckedChange = { autoOcr = it })
+                        Text("Tự nhận diện & điền thông tin khi chọn file", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                    }
+                    OutlinedButton(
+                        onClick = { runOcr(newFile, true) },
+                        enabled = !vm.ocrBusy && (newFile != null || (old?.hasFile == true && !removeFile)),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Filled.AutoFixHigh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.size(6.dp))
+                        Text("Nhận diện lại từ file (ghi đè)")
+                    }
+                }
+                if (vm.ocrBusy) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp, color = Brand)
+                        Text("Đang đọc nội dung file...", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    }
+                } else if (ocrNote.isNotEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (ocrErr) DangerSoft else BrandSoft,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            ocrNote,
+                            color = if (ocrErr) Danger else Brand,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(10.dp),
+                        )
+                    }
+                }
+                if (ocrText.isNotEmpty()) {
+                    TextButton(onClick = { showOcrText = !showOcrText }) {
+                        Text(if (showOcrText) "Ẩn văn bản đọc được" else "Xem văn bản đọc được từ file")
+                    }
+                    if (showOcrText) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = ChipBg,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                ocrText.take(3000),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Muted,
+                                modifier = Modifier.padding(10.dp),
+                            )
+                        }
+                    }
                 }
             }
-            if (shownFile.isNotEmpty()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = autoOcr, onCheckedChange = { autoOcr = it })
-                    Text("Tự nhận diện & điền thông tin khi chọn file", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+
+            SectionCard(title = "Ghi chú") {
+                OutlinedTextField(
+                    note, { note = it },
+                    label = { Text("Ghi chú thêm") }, minLines = 3,
+                    shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            if (error.isNotEmpty()) {
+                Surface(shape = RoundedCornerShape(10.dp), color = DangerSoft, modifier = Modifier.fillMaxWidth()) {
+                    Text(error, color = Danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(12.dp))
                 }
-                OutlinedButton(
-                    onClick = { runOcr(newFile, true) },
-                    enabled = !vm.ocrBusy && (newFile != null || (old?.hasFile == true && !removeFile)),
-                ) { Text("Nhận diện lại từ file (ghi đè)") }
             }
-            if (vm.ocrBusy) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    CircularProgressIndicator(modifier = Modifier.padding(2.dp))
-                    Text("Đang đọc nội dung file...", color = Muted)
-                }
-            } else if (ocrNote.isNotEmpty()) {
-                Text(ocrNote, color = if (ocrErr) Danger else Brand, style = MaterialTheme.typography.bodySmall)
-            }
-            if (ocrText.isNotEmpty()) {
-                TextButton(onClick = { showOcrText = !showOcrText }) { Text(if (showOcrText) "Ẩn văn bản đọc được" else "Xem văn bản đọc được từ file") }
-                if (showOcrText) Text(ocrText.take(3000), style = MaterialTheme.typography.bodySmall, color = Muted)
-            }
-            if (error.isNotEmpty()) Text(error, color = Danger)
             Button(
                 onClick = { trySave() },
                 enabled = !saving,
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = Brand),
-            ) { Text(if (saving) "Đang lưu..." else "Lưu văn bản") }
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Brand, contentColor = Color.White),
+            ) {
+                Text(if (saving) "Đang lưu..." else "Lưu văn bản", fontWeight = FontWeight.SemiBold)
+            }
+            Spacer(Modifier.height(12.dp))
         }
     }
 

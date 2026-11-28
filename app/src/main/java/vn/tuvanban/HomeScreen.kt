@@ -2,43 +2,64 @@
 
 package vn.tuvanban
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Sort
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -46,15 +67,22 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
-private val TITLES = listOf("Tất cả văn bản", "Quan trọng", "Thường dùng", "Khác")
+private val TITLES = listOf("Tủ văn bản", "Quan trọng", "Thường dùng", "Quản lý & Khác")
 
 @Composable
 fun HomeScreen(vm: AppViewModel) {
@@ -67,25 +95,51 @@ fun HomeScreen(vm: AppViewModel) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(TITLES[vm.tab], fontWeight = FontWeight.Bold) },
+                title = {
+                    Column {
+                        Text(TITLES[vm.tab], fontWeight = FontWeight.Bold)
+                        if (vm.tab < 3) {
+                            Text(
+                                "Kho lưu trữ: ${vm.data.docs.size} văn bản",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.8f),
+                            )
+                        }
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Brand, titleContentColor = Color.White),
             )
         },
         bottomBar = {
-            NavigationBar {
-                items.forEachIndexed { i, (label, icon) ->
-                    NavigationBarItem(
-                        selected = vm.tab == i,
-                        onClick = { vm.tab = i },
-                        icon = { Icon(icon, contentDescription = label) },
-                        label = { Text(label, maxLines = 1) },
-                    )
+            Column {
+                HorizontalDivider(color = CardBorder)
+                NavigationBar(containerColor = Color.White, tonalElevation = 0.dp) {
+                    items.forEachIndexed { i, (label, icon) ->
+                        NavigationBarItem(
+                            selected = vm.tab == i,
+                            onClick = { vm.tab = i },
+                            icon = { Icon(icon, contentDescription = label) },
+                            label = { Text(label, maxLines = 1, fontWeight = if (vm.tab == i) FontWeight.SemiBold else FontWeight.Normal) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = Brand,
+                                selectedTextColor = Brand,
+                                indicatorColor = BrandSoft,
+                                unselectedIconColor = Muted,
+                                unselectedTextColor = Muted,
+                            ),
+                        )
+                    }
                 }
             }
         },
         floatingActionButton = {
             if (vm.tab < 3) {
-                FloatingActionButton(onClick = { vm.push(Screen.Edit(null)) }, containerColor = Brand, contentColor = Color.White) {
+                FloatingActionButton(
+                    onClick = { vm.push(Screen.Edit(null)) },
+                    containerColor = Brand,
+                    contentColor = Color.White,
+                    shape = RoundedCornerShape(16.dp),
+                ) {
                     Icon(Icons.Filled.Add, contentDescription = "Thêm văn bản")
                 }
             }
@@ -105,42 +159,147 @@ private fun DocList(vm: AppViewModel) {
         OutlinedTextField(
             value = vm.query,
             onValueChange = { vm.query = it },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-            placeholder = { Text("Tìm số hiệu, trích yếu, nội dung...") },
-            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+            placeholder = { Text("Tìm số hiệu, trích yếu (có/không dấu)...", color = Muted) },
+            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = Muted) },
+            trailingIcon = {
+                if (vm.query.isNotEmpty()) {
+                    IconButton(onClick = { vm.query = "" }) {
+                        Icon(Icons.Filled.Close, contentDescription = "Xóa từ khóa", tint = Muted)
+                    }
+                }
+            },
             singleLine = true,
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(14.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = Color.White,
+                unfocusedContainerColor = Color.White,
+                unfocusedBorderColor = CardBorder,
+                focusedBorderColor = Brand,
+            ),
         )
         LazyRow(
             contentPadding = PaddingValues(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            item { SortDropdown(vm.sortOrder) { vm.sortOrder = it } }
             item { FilterDropdown("Loại", vm.fType, data.types) { vm.fType = it } }
             item { FilterDropdown("Lĩnh vực", vm.fField, data.fields) { vm.fField = it } }
             item { FilterDropdown("Cơ quan", vm.fIssuer, data.issuers()) { vm.fIssuer = it } }
             item { FilterDropdown("Năm", vm.fYear, data.years()) { vm.fYear = it } }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("${list.size} văn bản", color = Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-            if (vm.query.isNotEmpty() || vm.fType.isNotEmpty() || vm.fField.isNotEmpty() || vm.fIssuer.isNotEmpty() || vm.fYear.isNotEmpty()) {
-                TextButton(onClick = { vm.clearFilters() }) { Text("Xóa bộ lọc") }
+
+        if (vm.needsBackupReminder()) {
+            BackupReminderBanner(
+                onBackup = { vm.push(Screen.Backup) },
+                onDismiss = { vm.backupReminderDismissed = true },
+            )
+        }
+
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "Hiển thị ${list.size} văn bản",
+                color = Muted,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f),
+            )
+            if (vm.hasActiveFilters()) {
+                TextButton(onClick = { vm.clearFilters() }) { Text("Xóa bộ lọc", color = Brand) }
             }
         }
         if (list.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    if (data.docs.isEmpty()) "Kho tài liệu đang trống.\nBấm + để thêm văn bản." else "Không tìm thấy văn bản nào phù hợp.",
-                    color = Muted,
-                )
-            }
+            EmptyState(
+                icon = Icons.Filled.Description,
+                title = if (data.docs.isEmpty()) "Kho tài liệu đang trống" else "Không tìm thấy văn bản phù hợp",
+                subtitle = if (data.docs.isEmpty()) "Bấm nút + ở góc dưới bên phải để thêm văn bản mới." else "Thử thay đổi từ khóa hoặc xóa bộ lọc đang chọn.",
+            )
         } else {
             LazyColumn(
-                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 88.dp),
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 92.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 items(list, key = { it.id }) { d ->
-                    DocCard(d, onClick = { vm.push(Screen.Detail(d.id)) }, onStar = { vm.toggleStar(d.id) }, onFreq = { vm.toggleFrequent(d.id) })
+                    DocCard(
+                        d = d,
+                        onClick = { vm.push(Screen.Detail(d.id)) },
+                        onStar = { vm.toggleStar(d.id) },
+                        onFreq = { vm.toggleFrequent(d.id) },
+                    )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SortDropdown(current: SortOrder, onSelect: (SortOrder) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val active = current != SortOrder.UPDATED_DESC
+    Box {
+        FilterChip(
+            selected = active,
+            onClick = { open = true },
+            shape = RoundedCornerShape(10.dp),
+            colors = FilterChipDefaults.filterChipColors(
+                containerColor = Color.White,
+                selectedContainerColor = BrandSoft,
+                selectedLabelColor = Brand,
+                selectedLeadingIconColor = Brand,
+                selectedTrailingIconColor = Brand,
+            ),
+            border = FilterChipDefaults.filterChipBorder(
+                enabled = true,
+                selected = active,
+                borderColor = CardBorder,
+                selectedBorderColor = Brand.copy(alpha = 0.35f),
+            ),
+            leadingIcon = { Icon(Icons.Filled.Sort, contentDescription = null, modifier = Modifier.size(16.dp)) },
+            label = { Text(if (active) current.label else "Sắp xếp", maxLines = 1) },
+            trailingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = null) },
+        )
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            SortOrder.entries.forEach { order ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            order.label,
+                            fontWeight = if (order == current) FontWeight.Bold else FontWeight.Normal,
+                            color = if (order == current) Brand else Ink,
+                        )
+                    },
+                    onClick = { onSelect(order); open = false },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BackupReminderBanner(onBackup: () -> Unit, onDismiss: () -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+        shape = RoundedCornerShape(12.dp),
+        color = AmberSoft,
+        border = BorderStroke(1.dp, Amber.copy(alpha = 0.35f)),
+    ) {
+        Row(
+            Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Filled.Warning, contentDescription = null, tint = Amber, modifier = Modifier.size(20.dp))
+            Text(
+                "Nên sao lưu định kỳ để tránh mất dữ liệu.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Ink,
+                modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
+            )
+            TextButton(onClick = onBackup) { Text("Sao lưu", color = Brand, fontWeight = FontWeight.Bold) }
+            IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                Icon(Icons.Filled.Close, contentDescription = "Ẩn nhắc nhở", tint = Muted, modifier = Modifier.size(16.dp))
             }
         }
     }
@@ -148,30 +307,66 @@ private fun DocList(vm: AppViewModel) {
 
 @Composable
 private fun DocCard(d: Doc, onClick: () -> Unit, onStar: () -> Unit, onFreq: () -> Unit) {
+    val fileExt = d.fileName?.substringAfterLast('.', "")?.uppercase()?.takeIf { it.isNotEmpty() && it.length <= 5 }
     Card(
         onClick = onClick,
         colors = CardDefaults.cardColors(containerColor = Color.White),
+        border = BorderStroke(1.dp, CardBorder),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
     ) {
-        Row(Modifier.padding(start = 14.dp, top = 12.dp, bottom = 8.dp, end = 4.dp), verticalAlignment = Alignment.Top) {
+        Row(
+            Modifier.padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 6.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
             Column(Modifier.weight(1f)) {
-                Text(d.title, fontWeight = FontWeight.Bold, color = Ink, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Chip(d.code.ifEmpty { "Chưa có số" }, Color(0xFFF1F3F2), Color(0xFF4B5563))
-                    if (d.hasFile) Chip("Có file", BrandSoft, Brand)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(bottom = 6.dp),
+                ) {
+                    StatusChip(d.code.ifEmpty { "Chưa có số" }, ChipBg, Ink)
+                    if (d.hasFile) StatusChip(fileExt ?: "File", BrandSoft, Brand)
+                    if (d.type.isNotEmpty()) StatusChip(d.type, BlueSoft, Blue)
                 }
-                val meta = listOf(d.type, d.field).filter { it.isNotEmpty() }.joinToString(" · ")
-                if (meta.isNotEmpty()) Text(meta, color = Ink, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
-                val sub = listOf(d.issuer, formatDate(d.date).takeIf { it != "---" } ?: "").filter { it.isNotEmpty() }.joinToString(" · ")
-                if (sub.isNotEmpty()) Text(sub, color = Muted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    d.title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Ink,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val details = listOfNotNull(
+                    d.field.takeIf { it.isNotEmpty() },
+                    d.issuer.takeIf { it.isNotEmpty() },
+                    formatDate(d.date).takeIf { it != "---" },
+                ).joinToString(" · ")
+                if (details.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        details,
+                        color = Muted,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
-            Column {
-                IconButton(onClick = onStar) {
-                    Icon(if (d.starred) Icons.Filled.Star else Icons.Outlined.StarBorder, "Quan trọng", tint = if (d.starred) Amber else Color(0xFFB0B5BC))
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                IconButton(onClick = onStar, modifier = Modifier.size(38.dp)) {
+                    Icon(
+                        if (d.starred) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                        "Quan trọng",
+                        tint = if (d.starred) Amber else Color(0xFFCBD5E1),
+                    )
                 }
-                IconButton(onClick = onFreq) {
-                    Icon(if (d.frequent) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder, "Thường dùng", tint = if (d.frequent) Blue else Color(0xFFB0B5BC))
+                IconButton(onClick = onFreq, modifier = Modifier.size(38.dp)) {
+                    Icon(
+                        if (d.frequent) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                        "Thường dùng",
+                        tint = if (d.frequent) Blue else Color(0xFFCBD5E1),
+                    )
                 }
             }
         }
@@ -179,40 +374,66 @@ private fun DocCard(d: Doc, onClick: () -> Unit, onStar: () -> Unit, onFreq: () 
 }
 
 @Composable
-fun Chip(text: String, bg: Color, fg: Color) {
-    Surface(color = bg, shape = RoundedCornerShape(6.dp)) {
-        Text(text, color = fg, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp), maxLines = 1)
-    }
-}
-
-@Composable
 private fun MoreScreen(vm: AppViewModel) {
-    Column(Modifier.fillMaxSize()) {
-        ListItem(
-            headlineContent = { Text("Thùng rác") },
-            supportingContent = { Text("${vm.data.trash.size} văn bản") },
-            leadingContent = { Icon(Icons.Filled.Delete, null, tint = Danger) },
-            modifier = Modifier.clickable { vm.push(Screen.Trash) },
-        )
-        ListItem(
-            headlineContent = { Text("Danh mục loại văn bản & lĩnh vực") },
-            leadingContent = { Icon(Icons.Filled.Folder, null, tint = Brand) },
-            modifier = Modifier.clickable { vm.push(Screen.Categories) },
-        )
-        ListItem(
-            headlineContent = { Text("Sao lưu / Khôi phục") },
-            supportingContent = { Text("Tương thích với bản máy tính (ZIP, JSON)") },
-            leadingContent = { Icon(Icons.Filled.Backup, null, tint = Brand) },
-            modifier = Modifier.clickable { vm.push(Screen.Backup) },
-        )
-        ListItem(
-            headlineContent = { Text("Bản quyền") },
-            supportingContent = { Text(vm.licenseText.ifEmpty { "Chưa kích hoạt" }) },
-            leadingContent = { Icon(Icons.Filled.Key, null, tint = Brand) },
-        )
-        ListItem(
-            headlineContent = { Text("Mã máy này") },
-            supportingContent = { Text(vm.machineCode) },
-        )
+    val clip = LocalClipboardManager.current
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        SectionCard(title = "Quản lý dữ liệu") {
+            ListItem(
+                headlineContent = { Text("Thùng rác", fontWeight = FontWeight.Medium) },
+                supportingContent = { Text("${vm.data.trash.size} văn bản đã xóa tạm") },
+                leadingContent = { Icon(Icons.Filled.Delete, null, tint = Danger) },
+                trailingContent = { Icon(Icons.Filled.ChevronRight, null, tint = Muted) },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                modifier = Modifier.clickable { vm.push(Screen.Trash) },
+            )
+            HorizontalDivider(color = CardBorder)
+            ListItem(
+                headlineContent = { Text("Danh mục loại & lĩnh vực", fontWeight = FontWeight.Medium) },
+                supportingContent = { Text("${vm.data.types.size} loại · ${vm.data.fields.size} lĩnh vực") },
+                leadingContent = { Icon(Icons.Filled.Folder, null, tint = Brand) },
+                trailingContent = { Icon(Icons.Filled.ChevronRight, null, tint = Muted) },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                modifier = Modifier.clickable { vm.push(Screen.Categories) },
+            )
+            HorizontalDivider(color = CardBorder)
+            ListItem(
+                headlineContent = { Text("Sao lưu / Khôi phục", fontWeight = FontWeight.Medium) },
+                supportingContent = { Text("Lần cuối: ${vm.lastBackupText()}") },
+                leadingContent = { Icon(Icons.Filled.Backup, null, tint = Brand) },
+                trailingContent = { Icon(Icons.Filled.ChevronRight, null, tint = Muted) },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                modifier = Modifier.clickable { vm.push(Screen.Backup) },
+            )
+        }
+
+        SectionCard(title = "Hệ thống & Bản quyền") {
+            ListItem(
+                headlineContent = { Text("Trạng thái bản quyền", fontWeight = FontWeight.Medium) },
+                supportingContent = { Text(vm.licenseText.ifEmpty { "Chưa kích hoạt" }) },
+                leadingContent = { Icon(Icons.Filled.Key, null, tint = Brand) },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            )
+            HorizontalDivider(color = CardBorder)
+            ListItem(
+                headlineContent = { Text("Mã máy thiết bị", fontWeight = FontWeight.Medium) },
+                supportingContent = { Text(vm.machineCode, fontFamily = FontFamily.Monospace) },
+                leadingContent = { Icon(Icons.Filled.PhoneAndroid, null, tint = Muted) },
+                trailingContent = {
+                    IconButton(onClick = {
+                        clip.setText(AnnotatedString(vm.machineCode))
+                        vm.toast = "Đã sao chép mã máy"
+                    }) {
+                        Icon(Icons.Filled.ContentCopy, contentDescription = "Sao chép mã máy", tint = Brand)
+                    }
+                },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            )
+        }
     }
 }
