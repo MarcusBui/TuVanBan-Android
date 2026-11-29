@@ -458,33 +458,25 @@ private fun MoreScreen(vm: AppViewModel) {
 
         SectionCard(title = "Giới thiệu & Bản quyền") {
             Text(
-                "Tủ văn bản — phiên bản 1.0.0 (Android)",
+                "Tủ văn bản 1.0.0 (Android)",
                 fontWeight = FontWeight.SemiBold,
                 color = Ink,
             )
             Text(
-                "Ứng dụng quản lý, tra cứu văn bản trên điện thoại: lưu trữ văn bản, " +
-                    "file đính kèm, liên kết giữa các văn bản, sao lưu và khôi phục dữ liệu.",
+                "Bản quyền thuộc về Bùi Tiên Sinh — PC01 Cà Mau. Chỉ sử dụng trên " +
+                    "thiết bị đã được cấp khóa TVB1. Không sao chép, phân phối hay " +
+                    "bán lại khi chưa được phép.",
                 color = Muted,
                 style = MaterialTheme.typography.bodySmall,
             )
             Text(
-                "Bản quyền thuộc về tác giả. Chỉ sử dụng trên thiết bị đã được cấp khóa " +
-                    "bản quyền TVB1 (Ed25519, gắn với Mã máy của thiết bị). Không sao chép, " +
-                    "phân phối, cho thuê, bán lại, hoặc sử dụng vào mục đích thương mại " +
-                    "khi chưa được tác giả cho phép bằng văn bản.",
+                "Dữ liệu chỉ lưu trên thiết bị. Gỡ ứng dụng sẽ mất dữ liệu — " +
+                    "hãy sao lưu định kỳ.",
                 color = Muted,
                 style = MaterialTheme.typography.bodySmall,
             )
             Text(
-                "Dữ liệu chỉ lưu trên thiết bị của bạn, không tự động tải lên máy chủ. " +
-                    "Gỡ ứng dụng sẽ mất dữ liệu — hãy sao lưu định kỳ ở mục Sao lưu / Khôi phục. " +
-                    "Cài lại ứng dụng hoặc khôi phục cài đặt gốc có thể làm đổi Mã máy và cần cấp khóa mới.",
-                color = Muted,
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Text(
-                "Liên hệ cấp khóa / hỗ trợ: [Tên tác giả / liên hệ]",
+                "Liên hệ: 0939935467",
                 color = Muted,
                 style = MaterialTheme.typography.bodySmall,
             )
