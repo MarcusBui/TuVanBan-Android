@@ -26,9 +26,22 @@ Chưa có: tìm kiếm nâng cao theo khoảng ngày (tạm dùng bộ lọc nă
 Không muốn cài Android Studio: đẩy thư mục lên GitHub, workflow `android-apk` sẽ build APK để tải ở mục Artifacts.
 
 ## Bản quyền – quan trọng
-- Mở `app/src/main/java/vn/tuvanban/License.kt`, thay `PUBLIC_KEY_HEX` bằng nội dung file `keys/public.key` **của bạn** (cùng cặp khóa với bản máy tính). Giá trị hiện tại chỉ là khóa mẫu.
+- `PUBLIC_KEY_HEX` trong `app/src/main/java/vn/tuvanban/License.kt` phải trùng với nội dung file `keys/public.key` **của bạn** (cùng cặp khóa với bản máy tính / keygen). Nếu đổi cặp khóa thì thay giá trị này rồi build lại.
 - Mã máy trên Android tính từ Android ID của thiết bị, có dạng `XXXXX-XXXXX` như bản máy tính. Khách mở app → thấy Mã máy → gửi cho bạn → bạn tạo khóa bằng keygen trên máy tính (dán Mã máy vào ô "Mã máy khách") → khách dán khóa vào để kích hoạt.
 - Cài lại ứng dụng hoặc khôi phục cài đặt gốc có thể làm đổi Android ID → cần cấp khóa mới.
 
 ## Dữ liệu
-Lưu trong bộ nhớ riêng của ứng dụng (`data.json`, thư mục `files/`). **Gỡ ứng dụng sẽ mất dữ liệu** – hãy sao lưu định kỳ ở mục Khác > Sao lưu / Khôi phục.
+Lưu trong bộ nhớ riêng của ứng dụng bằng Room (SQLite, file `tvb.db`) — danh sách
+văn bản tải theo trang (50 văn bản/trang), tìm/lọc/sắp xếp chạy bằng SQL nên kho
+lớn vẫn mở nhanh và kéo không lag. File đính kèm vẫn nằm trong thư mục `files/`.
+Lần đầu mở sau khi cập nhật, app tự chuyển dữ liệu từ `data.json` cũ sang Room
+và giữ lại `data.json` làm bản dự phòng. **Gỡ ứng dụng sẽ mất dữ liệu** – hãy sao
+lưu định kỳ ở mục Khác > Sao lưu / Khôi phục.
+
+## Giới thiệu bản quyền
+Tủ văn bản 1.0.0 (Android). Bản quyền thuộc về Bùi Tiên Sinh — PC01 Cà Mau.
+Chỉ sử dụng trên thiết bị đã được cấp khóa TVB1. Không sao chép, phân phối
+hay bán lại khi chưa được phép. Dữ liệu chỉ lưu trên thiết bị; gỡ ứng dụng sẽ
+mất dữ liệu — hãy sao lưu định kỳ. Liên hệ: 0939935467.
+
+Trong app, xem mục Khác > Giới thiệu & Bản quyền.

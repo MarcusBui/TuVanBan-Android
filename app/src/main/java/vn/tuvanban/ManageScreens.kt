@@ -47,10 +47,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -65,7 +68,8 @@ fun TrashScreen(vm: AppViewModel) {
     var restoreAsk by remember { mutableStateOf<Doc?>(null) }
     var purgeAsk by remember { mutableStateOf<Doc?>(null) }
     var emptyAsk by remember { mutableStateOf(false) }
-    val trash = vm.data.trash
+    val scope = rememberCoroutineScope()
+    val trash by vm.trashDocs.collectAsState()
 
     Scaffold(
         topBar = {
@@ -103,7 +107,9 @@ fun TrashScreen(vm: AppViewModel) {
                             Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(
                                     onClick = {
-                                        if (vm.findDuplicate(d.code, d.id) != null) restoreAsk = d else vm.restoreDoc(d.id)
+                                        scope.launch {
+                                            if (vm.findDuplicate(d.code, d.id) != null) restoreAsk = d else vm.restoreDoc(d.id)
+                                        }
                                     },
                                     shape = RoundedCornerShape(10.dp),
                                 ) {
@@ -163,6 +169,8 @@ private sealed interface CatDialog {
 @Composable
 fun CategoriesScreen(vm: AppViewModel) {
     var dialog by remember { mutableStateOf<CatDialog?>(null) }
+    val types by vm.types.collectAsState()
+    val fields by vm.fields.collectAsState()
 
     Scaffold(topBar = { BackTopBar("Danh mục", onBack = { vm.back() }) }) { pad ->
         Column(
@@ -174,7 +182,7 @@ fun CategoriesScreen(vm: AppViewModel) {
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             for (isType in listOf(true, false)) {
-                val list = if (isType) vm.data.types else vm.data.fields
+                val list = if (isType) types else fields
                 SectionCard {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(

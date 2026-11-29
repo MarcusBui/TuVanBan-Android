@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -66,7 +65,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.paging.LoadState
+import androidx.paging.compose.collectAsLazyPagingItems
+import androidx.paging.compose.itemContentType
+import androidx.paging.compose.itemKey
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -99,8 +103,9 @@ fun HomeScreen(vm: AppViewModel) {
                     Column {
                         Text(TITLES[vm.tab], fontWeight = FontWeight.Bold)
                         if (vm.tab < 3) {
+                            val docCount by vm.docCount.collectAsState()
                             Text(
-                                "Kho lưu trữ: ${vm.data.docs.size} văn bản",
+                                "Kho lưu trữ: $docCount văn bản",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color.White.copy(alpha = 0.8f),
                             )
@@ -153,8 +158,12 @@ fun HomeScreen(vm: AppViewModel) {
 
 @Composable
 private fun DocList(vm: AppViewModel) {
-    val list = vm.filteredDocs
-    val data = vm.data
+    val lazyDocs = vm.pagedDocs.collectAsLazyPagingItems()
+    val types by vm.types.collectAsState()
+    val fields by vm.fields.collectAsState()
+    val issuers by vm.issuersList.collectAsState()
+    val years by vm.yearsList.collectAsState()
+    val docCount by vm.docCount.collectAsState()
     Column(Modifier.fillMaxSize()) {
         OutlinedTextField(
             value = vm.query,
@@ -183,10 +192,10 @@ private fun DocList(vm: AppViewModel) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item { SortDropdown(vm.sortOrder) { vm.sortOrder = it } }
-            item { FilterDropdown("Loại", vm.fType, data.types) { vm.fType = it } }
-            item { FilterDropdown("Lĩnh vực", vm.fField, data.fields) { vm.fField = it } }
-            item { FilterDropdown("Cơ quan", vm.fIssuer, vm.issuersList) { vm.fIssuer = it } }
-            item { FilterDropdown("Năm", vm.fYear, vm.yearsList) { vm.fYear = it } }
+            item { FilterDropdown("Loại", vm.fType, types) { vm.fType = it } }
+            item { FilterDropdown("Lĩnh vực", vm.fField, fields) { vm.fField = it } }
+            item { FilterDropdown("Cơ quan", vm.fIssuer, issuers) { vm.fIssuer = it } }
+            item { FilterDropdown("Năm", vm.fYear, years) { vm.fYear = it } }
         }
 
         if (vm.needsBackupReminder()) {
@@ -201,7 +210,7 @@ private fun DocList(vm: AppViewModel) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                "Hiển thị ${list.size} văn bản",
+                "Hiển thị ${lazyDocs.itemCount} văn bản",
                 color = Muted,
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.Medium,
@@ -211,24 +220,32 @@ private fun DocList(vm: AppViewModel) {
                 TextButton(onClick = { vm.clearFilters() }) { Text("Xóa bộ lọc", color = Brand) }
             }
         }
-        if (list.isEmpty()) {
+        val isEmpty = lazyDocs.loadState.refresh is LoadState.NotLoading && lazyDocs.itemCount == 0
+        if (isEmpty) {
             EmptyState(
                 icon = Icons.Filled.Description,
-                title = if (data.docs.isEmpty()) "Kho tài liệu đang trống" else "Không tìm thấy văn bản phù hợp",
-                subtitle = if (data.docs.isEmpty()) "Bấm nút + ở góc dưới bên phải để thêm văn bản mới." else "Thử thay đổi từ khóa hoặc xóa bộ lọc đang chọn.",
+                title = if (docCount == 0) "Kho tài liệu đang trống" else "Không tìm thấy văn bản phù hợp",
+                subtitle = if (docCount == 0) "Bấm nút + ở góc dưới bên phải để thêm văn bản mới." else "Thử thay đổi từ khóa hoặc xóa bộ lọc đang chọn.",
             )
         } else {
             LazyColumn(
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 92.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                items(list, key = { it.id }, contentType = { "doc" }) { d ->
-                    DocCard(
-                        d = d,
-                        onClick = { vm.push(Screen.Detail(d.id)) },
-                        onStar = { vm.toggleStar(d.id) },
-                        onFreq = { vm.toggleFrequent(d.id) },
-                    )
+                items(
+                    count = lazyDocs.itemCount,
+                    key = lazyDocs.itemKey { it.id },
+                    contentType = lazyDocs.itemContentType { "doc" },
+                ) { index ->
+                    val d = lazyDocs[index]
+                    if (d != null) {
+                        DocCard(
+                            d = d,
+                            onClick = { vm.push(Screen.Detail(d.id)) },
+                            onStar = { vm.toggleStar(d.id) },
+                            onFreq = { vm.toggleFrequent(d.id) },
+                        )
+                    }
                 }
             }
         }
@@ -262,7 +279,7 @@ private fun SortDropdown(current: SortOrder, onSelect: (SortOrder) -> Unit) {
             trailingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = null) },
         )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            SortOrder.entries.forEach { order ->
+            SortOrder.values().forEach { order ->
                 DropdownMenuItem(
                     text = {
                         Text(
@@ -376,6 +393,9 @@ private fun DocCard(d: Doc, onClick: () -> Unit, onStar: () -> Unit, onFreq: () 
 @Composable
 private fun MoreScreen(vm: AppViewModel) {
     val clip = LocalClipboardManager.current
+    val trashCount by vm.trashCount.collectAsState()
+    val types by vm.types.collectAsState()
+    val fields by vm.fields.collectAsState()
     Column(
         Modifier
             .fillMaxSize()
@@ -386,7 +406,7 @@ private fun MoreScreen(vm: AppViewModel) {
         SectionCard(title = "Quản lý dữ liệu") {
             ListItem(
                 headlineContent = { Text("Thùng rác", fontWeight = FontWeight.Medium) },
-                supportingContent = { Text("${vm.data.trash.size} văn bản đã xóa tạm") },
+                supportingContent = { Text("$trashCount văn bản đã xóa tạm") },
                 leadingContent = { Icon(Icons.Filled.Delete, null, tint = Danger) },
                 trailingContent = { Icon(Icons.Filled.ChevronRight, null, tint = Muted) },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -395,7 +415,7 @@ private fun MoreScreen(vm: AppViewModel) {
             HorizontalDivider(color = CardBorder)
             ListItem(
                 headlineContent = { Text("Danh mục loại & lĩnh vực", fontWeight = FontWeight.Medium) },
-                supportingContent = { Text("${vm.data.types.size} loại · ${vm.data.fields.size} lĩnh vực") },
+                supportingContent = { Text("${types.size} loại · ${fields.size} lĩnh vực") },
                 leadingContent = { Icon(Icons.Filled.Folder, null, tint = Brand) },
                 trailingContent = { Icon(Icons.Filled.ChevronRight, null, tint = Muted) },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -433,6 +453,32 @@ private fun MoreScreen(vm: AppViewModel) {
                     }
                 },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            )
+        }
+
+        SectionCard(title = "Giới thiệu & Bản quyền") {
+            Text(
+                "Tủ văn bản 1.0.0 (Android)",
+                fontWeight = FontWeight.SemiBold,
+                color = Ink,
+            )
+            Text(
+                "Bản quyền thuộc về Bùi Tiên Sinh — PC01 Cà Mau. Chỉ sử dụng trên " +
+                    "thiết bị đã được cấp khóa TVB1. Không sao chép, phân phối hay " +
+                    "bán lại khi chưa được phép.",
+                color = Muted,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text(
+                "Dữ liệu chỉ lưu trên thiết bị. Gỡ ứng dụng sẽ mất dữ liệu — " +
+                    "hãy sao lưu định kỳ.",
+                color = Muted,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text(
+                "Liên hệ: 0939935467",
+                color = Muted,
+                style = MaterialTheme.typography.bodySmall,
             )
         }
     }
