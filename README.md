@@ -39,18 +39,9 @@ và giữ lại `data.json` làm bản dự phòng. **Gỡ ứng dụng sẽ m�
 lưu định kỳ ở mục Khác > Sao lưu / Khôi phục.
 
 ## Giới thiệu bản quyền
-Tủ văn bản — phiên bản 1.0.0 (Android) — là ứng dụng quản lý, tra cứu văn bản
-trên điện thoại: lưu trữ văn bản, file đính kèm, liên kết giữa các văn bản,
-sao lưu và khôi phục dữ liệu.
-
-Bản quyền thuộc về tác giả. Người dùng chỉ được sử dụng ứng dụng trên thiết bị
-đã được cấp khóa bản quyền TVB1 (Ed25519, gắn với Mã máy của thiết bị). Không
-sao chép, phân phối, cho thuê, bán lại, hoặc sử dụng vào mục đích thương mại
-khi chưa được tác giả cho phép bằng văn bản.
-
-Toàn bộ văn bản và file đính kèm chỉ lưu trên thiết bị của người dùng, không tự
-động tải lên máy chủ. Gỡ ứng dụng sẽ mất dữ liệu — hãy sao lưu định kỳ.
-Cài lại ứng dụng hoặc khôi phục cài đặt gốc có thể làm đổi Mã máy và cần cấp
-khóa mới. Liên hệ cấp khóa / hỗ trợ: [Tên tác giả / liên hệ].
+Tủ văn bản 1.0.0 (Android). Bản quyền thuộc về Bùi Tiên Sinh — PC01 Cà Mau.
+Chỉ sử dụng trên thiết bị đã được cấp khóa TVB1. Không sao chép, phân phối
+hay bán lại khi chưa được phép. Dữ liệu chỉ lưu trên thiết bị; gỡ ứng dụng sẽ
+mất dữ liệu — hãy sao lưu định kỳ. Liên hệ: 0939935467.
 
 Trong app, xem mục Khác > Giới thiệu & Bản quyền.
