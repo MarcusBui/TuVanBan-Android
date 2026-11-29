@@ -236,10 +236,10 @@ interface DocDao {
     @Query("SELECT * FROM docs WHERE isTrash = 0 AND LOWER(TRIM(code)) = LOWER(TRIM(:code)) AND id <> :exceptId LIMIT 1")
     suspend fun findDuplicate(code: String, exceptId: String): DocEntity?
 
-    @Query("SELECT type AS key, COUNT(*) AS cnt FROM docs WHERE isTrash = 0 GROUP BY type")
+    @Query("SELECT type AS \"key\", COUNT(*) AS cnt FROM docs WHERE isTrash = 0 GROUP BY type")
     fun typeUsageFlow(): Flow<List<CountRow>>
 
-    @Query("SELECT field AS key, COUNT(*) AS cnt FROM docs WHERE isTrash = 0 GROUP BY field")
+    @Query("SELECT field AS \"key\", COUNT(*) AS cnt FROM docs WHERE isTrash = 0 GROUP BY field")
     fun fieldUsageFlow(): Flow<List<CountRow>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -272,11 +272,11 @@ interface DocDao {
     @Query("DELETE FROM docs")
     suspend fun deleteAllDocs()
 
-    @Query("UPDATE docs SET type = :new WHERE type = :old AND isTrash = 0")
-    suspend fun renameTypeInDocs(old: String, new: String)
+    @Query("UPDATE docs SET type = :newName WHERE type = :old AND isTrash = 0")
+    suspend fun renameTypeInDocs(old: String, newName: String)
 
-    @Query("UPDATE docs SET field = :new WHERE field = :old AND isTrash = 0")
-    suspend fun renameFieldInDocs(old: String, new: String)
+    @Query("UPDATE docs SET field = :newName WHERE field = :old AND isTrash = 0")
+    suspend fun renameFieldInDocs(old: String, newName: String)
 
     @Query("UPDATE docs SET type = '' WHERE type = :name AND isTrash = 0")
     suspend fun clearTypeInDocs(name: String)
@@ -331,8 +331,8 @@ interface DocDao {
     @Query("DELETE FROM categories WHERE kind = :kind AND name = :name")
     suspend fun deleteCategory(kind: String, name: String)
 
-    @Query("UPDATE categories SET name = :new WHERE kind = :kind AND name = :old")
-    suspend fun renameCategory(kind: String, old: String, new: String)
+    @Query("UPDATE categories SET name = :newName WHERE kind = :kind AND name = :old")
+    suspend fun renameCategory(kind: String, old: String, newName: String)
 
     @Query("DELETE FROM categories")
     suspend fun deleteAllCategories()
