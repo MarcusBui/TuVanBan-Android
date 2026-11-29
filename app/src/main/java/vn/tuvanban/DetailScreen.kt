@@ -51,6 +51,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -95,11 +96,19 @@ private fun openOrShare(ctx: Context, vm: AppViewModel, doc: Doc, share: Boolean
 
 @Composable
 fun DetailScreen(vm: AppViewModel, id: String) {
-    val doc = vm.docById(id)
-    if (doc == null) {
+    var doc by remember { mutableStateOf<Doc?>(null) }
+    var notFound by remember { mutableStateOf(false) }
+    LaunchedEffect(id) {
+        vm.docFlow(id).collect { d ->
+            if (d == null) notFound = true else doc = d
+        }
+    }
+    if (notFound) {
         LaunchedEffect(Unit) { vm.back() }
         return
     }
+    val doc = doc ?: return
+
     val ctx = LocalContext.current
     var confirmDelete by remember { mutableStateOf(false) }
     var relDialog by remember { mutableStateOf(false) }
@@ -218,13 +227,7 @@ fun DetailScreen(vm: AppViewModel, id: String) {
 
             // ---- Liên kết ----
             SectionCard(title = "Văn bản liên quan") {
-                val rels = vm.data.relations.filter { it.from == doc.id || it.to == doc.id }.mapNotNull { r ->
-                    val out = r.from == doc.id
-                    val other = vm.docById(if (out) r.to else r.from) ?: return@mapNotNull null
-                    val base = relLabel(r.type)
-                    val label = if (out) base else "Được ${base.lowercase()}"
-                    Triple(other, label, r)
-                }
+                val rels by vm.relationsForDoc(doc.id).collectAsState(initial = emptyList())
                 if (rels.isEmpty()) {
                     Text("Chưa có liên kết nào.", color = Muted, style = MaterialTheme.typography.bodySmall)
                 }
@@ -286,13 +289,11 @@ private fun RelationsDialog(vm: AppViewModel, doc: Doc, onDismiss: () -> Unit) {
     var target by remember { mutableStateOf<Doc?>(null) }
     var msg by remember { mutableStateOf("") }
 
-    val flt = foldVi(filter.trim())
-    val cands = vm.data.docs.filter { it.id != doc.id && (flt.isEmpty() || haystack(it).contains(flt)) }.take(15)
-    val existing = vm.data.relations.filter { it.from == doc.id || it.to == doc.id }.mapNotNull { r ->
-        val out = r.from == doc.id
-        val other = vm.docById(if (out) r.to else r.from) ?: return@mapNotNull null
-        Triple(r, if (out) relLabel(r.type) else "Được ${relLabel(r.type).lowercase()}", other)
-    }
+    val flt = filter.trim()
+    var cands by remember { mutableStateOf<List<Doc>>(emptyList()) }
+    LaunchedEffect(flt) { cands = vm.searchCandidates(doc.id, flt) }
+    val rels by vm.relationsForDoc(doc.id).collectAsState(initial = emptyList())
+    val existing = rels.map { (other, label, r) -> Triple(r, label, other) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -326,6 +327,7 @@ private fun RelationsDialog(vm: AppViewModel, doc: Doc, onDismiss: () -> Unit) {
                         else {
                             val ok = if (outgoing) vm.addRelation(doc.id, t.id, typeKey) else vm.addRelation(t.id, doc.id, typeKey)
                             msg = if (ok) "Đã thêm liên kết." else "Liên kết này đã tồn tại."
+                            if (ok) target = null
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Brand),
