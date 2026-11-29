@@ -3,18 +3,28 @@ package vn.tuvanban
 import android.app.Application
 import android.net.Uri
 import android.provider.Settings
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.paging.PagingData
+import androidx.paging.cachedIn
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.util.concurrent.Executors
 
 enum class SortOrder(val label: String) {
     UPDATED_DESC("Mới cập nhật"),
@@ -48,12 +58,19 @@ class Draft(
     val removeFile: Boolean,
 )
 
+private data class FilterState(
+    val tab: Int,
+    val query: String,
+    val type: String,
+    val field: String,
+    val issuer: String,
+    val year: String,
+    val sort: SortOrder,
+)
+
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val store = Store(app)
-    private val saver = Executors.newSingleThreadExecutor()
-
-    var data by mutableStateOf(store.load())
-        private set
+    private val repo = DocRepository(app, TvbDatabase.get(app))
 
     // ---- bản quyền ----
     private val machineTag: ByteArray = License.machineTag(
@@ -88,8 +105,49 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var backupReminderDismissed by mutableStateOf(false)
 
+    // ---- dữ liệu Room (luồng, không load hết vào RAM) ----
+    val types: StateFlow<List<String>> = repo.typesFlow()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val fields: StateFlow<List<String>> = repo.fieldsFlow()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val trashDocs: StateFlow<List<Doc>> = repo.trashFlow()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val docCount: StateFlow<Int> = repo.docCountFlow()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+    val trashCount: StateFlow<Int> = repo.trashCountFlow()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+    val issuersList: StateFlow<List<String>> = repo.issuersFlow()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val yearsList: StateFlow<List<String>> = repo.yearsFlow()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val allRelations: StateFlow<List<Relation>> = repo.relationsFlow()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    private val typeUsage: StateFlow<Map<String, Int>> = repo.typeUsageFlow()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+    private val fieldUsage: StateFlow<Map<String, Int>> = repo.fieldUsageFlow()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    /**
+     * Danh sách văn bản theo trang (50/trang, tải thêm khi kéo). Lọc / tìm /
+     * sắp xếp chạy bằng SQL trong Room, không lọc hết trong RAM. Debounce
+     * 200ms để gõ tìm kiếm không tạo query mới mỗi ký tự.
+     */
+    val pagedDocs: Flow<PagingData<Doc>> =
+        snapshotFlow { FilterState(tab, query.trim(), fType, fField, fIssuer, fYear, sortOrder) }
+            .debounce(200)
+            .distinctUntilChanged()
+            .flatMapLatest { f ->
+                repo.pagedDocs(f.tab, f.type, f.field, f.issuer, f.year, foldVi(f.query), f.sort)
+            }
+            .cachedIn(viewModelScope)
+
     init {
         store.readLicense()?.let { applyLicense(it, silent = true) }
+        // Chuyển dữ liệu cũ (data.json) sang Room 1 lần duy nhất, chạy nền.
+        // Màn hình danh sách sẽ tự làm mới khi Room có dữ liệu.
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { repo.migrateIfNeeded() }
+        }
     }
 
     private fun applyLicense(key: String, silent: Boolean): Boolean {
@@ -124,55 +182,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun canGoBack() = stack.size > 1 || tab != 0
 
-    fun docById(id: String): Doc? = data.docs.firstOrNull { it.id == id }
+    fun docFlow(id: String): Flow<Doc?> = repo.docFlow(id)
 
-    // ---------------------------------------------------------------- dữ liệu
-
-    private fun commit(newData: Data) {
-        val d = newData.syncCategories()
-        data = d
-        saver.execute {
-            try {
-                store.save(d)
-            } catch (e: Exception) {
-                viewModelScope.launch {
-                    toast = "Lỗi lưu dữ liệu: ${e.message ?: "không rõ nguyên nhân"}"
+    /** Liên kết của 1 văn bản, kèm văn bản ở đầu kia (đã tra cứu qua Room). */
+    fun relationsForDoc(docId: String): Flow<List<Triple<Doc, String, Relation>>> =
+        allRelations.flatMapLatest { rels ->
+            flow {
+                val out = mutableListOf<Triple<Doc, String, Relation>>()
+                for (r in rels.filter { it.from == docId || it.to == docId }) {
+                    val isOut = r.from == docId
+                    val other = repo.getDoc(if (isOut) r.to else r.from) ?: continue
+                    val base = relLabel(r.type)
+                    val label = if (isOut) base else "Được ${base.lowercase()}"
+                    out.add(Triple(other, label, r))
                 }
+                emit(out)
             }
         }
-    }
 
-    private fun mutate(f: (Data) -> Data) = commit(f(data))
+    suspend fun getDoc(id: String): Doc? = repo.getDoc(id)
 
-    private val searchIndex by derivedStateOf {
-        data.docs.associate { it.id to haystack(it) }
-    }
-
-    val issuersList: List<String> by derivedStateOf { data.issuers() }
-    val yearsList: List<String> by derivedStateOf { data.years() }
-
-    val filteredDocs: List<Doc> by derivedStateOf { filtered() }
-
-    fun filtered(): List<Doc> {
-        val kw = foldVi(query.trim())
-        val idx = searchIndex
-        val base = data.docs.filter { d ->
-            (tab != 1 || d.starred) &&
-                (tab != 2 || d.frequent) &&
-                (fType.isEmpty() || d.type == fType) &&
-                (fField.isEmpty() || d.field == fField) &&
-                (fIssuer.isEmpty() || d.issuer == fIssuer) &&
-                (fYear.isEmpty() || d.date.startsWith(fYear)) &&
-                (kw.isEmpty() || (idx[d.id] ?: "").contains(kw))
-        }
-        return when (sortOrder) {
-            SortOrder.UPDATED_DESC -> base
-            SortOrder.DATE_DESC -> base.sortedWith(compareByDescending<Doc> { it.date.ifEmpty { "0000-00-00" } }.thenByDescending { it.updatedAt })
-            SortOrder.DATE_ASC -> base.sortedWith(compareBy<Doc> { it.date.ifEmpty { "9999-99-99" } }.thenByDescending { it.updatedAt })
-            SortOrder.CODE_ASC -> base.sortedBy { foldVi(it.code).ifEmpty { "zzzz" } }
-            SortOrder.TITLE_ASC -> base.sortedBy { foldVi(it.title) }
-        }
-    }
+    // ---------------------------------------------------------------- dữ liệu
 
     fun clearFilters() {
         query = ""; fType = ""; fField = ""; fIssuer = ""; fYear = ""; sortOrder = SortOrder.UPDATED_DESC
@@ -182,8 +212,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         query.isNotEmpty() || fType.isNotEmpty() || fField.isNotEmpty() || fIssuer.isNotEmpty() || fYear.isNotEmpty() || sortOrder != SortOrder.UPDATED_DESC
 
     fun needsBackupReminder(): Boolean {
-        if (backupReminderDismissed || data.docs.isEmpty()) return false
-        val last = lastBackupMs ?: return data.docs.size >= 5
+        if (backupReminderDismissed || docCount.value == 0) return false
+        val last = lastBackupMs ?: return docCount.value >= 5
         val days = (System.currentTimeMillis() - last) / 86_400_000L
         return days >= 30
     }
@@ -194,16 +224,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return isoToVn(date.toString()).ifEmpty { "Đã sao lưu" }
     }
 
-    fun toggleStar(id: String) = mutate { d -> d.copy(docs = d.docs.map { if (it.id == id) it.copy(starred = !it.starred) else it }) }
-    fun toggleFrequent(id: String) = mutate { d -> d.copy(docs = d.docs.map { if (it.id == id) it.copy(frequent = !it.frequent) else it }) }
-
-    fun findDuplicate(code: String, exceptId: String?): Doc? {
-        val c = code.trim().lowercase()
-        if (c.isEmpty()) return null
-        return data.docs.firstOrNull { it.code.trim().lowercase() == c && it.id != exceptId }
+    fun toggleStar(id: String) {
+        viewModelScope.launch { runCatching { repo.toggleStarred(id) } }
     }
 
-    fun saveDoc(dr: Draft, onDone: () -> Unit) {
+    fun toggleFrequent(id: String) {
+        viewModelScope.launch { runCatching { repo.toggleFrequent(id) } }
+    }
+
+    suspend fun findDuplicate(code: String, exceptId: String?): Doc? =
+        repo.findDuplicate(code, exceptId)
+
+    suspend fun searchCandidates(excludeId: String, keyword: String): List<Doc> =
+        repo.searchCandidates(excludeId, foldVi(keyword.trim()))
+
+    fun saveDoc(dr: Draft, onDone: () -> Unit, onError: (String) -> Unit = {}) {
         viewModelScope.launch {
             val id = dr.id ?: newId("doc")
             var att: Pair<String, String>? = null
@@ -211,6 +246,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 att = withContext(Dispatchers.IO) { runCatching { store.saveAttachmentFromUri(id, dr.newFile) }.getOrNull() }
                 if (att == null) {
                     toast = "Không lưu được file đính kèm"
+                    onError("Không lưu được file đính kèm. Hãy thử chọn lại file.")
                     return@launch
                 }
             } else if (dr.removeFile) {
@@ -218,8 +254,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             val iso = vnToIso(dr.date) ?: ""
             val attFinal = att
-            mutate { d ->
-                val old = d.docs.firstOrNull { it.id == id }
+            try {
+                val old = repo.getDoc(id)
                 var doc = (old ?: Doc(id = id)).copy(
                     code = dr.code.trim(), title = dr.title.trim(), type = dr.type, field = dr.field, date = iso,
                     issuer = dr.issuer.trim(), signer = dr.signer.trim(), position = dr.position.trim(),
@@ -227,40 +263,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 )
                 if (attFinal != null) doc = doc.copy(hasFile = true, fileName = attFinal.first, fileType = attFinal.second)
                 else if (dr.removeFile) doc = doc.copy(hasFile = false, fileName = null, fileType = null)
-                val docs = if (old != null) d.docs.map { if (it.id == id) doc else it } else listOf(doc) + d.docs
-                d.copy(docs = docs)
+                repo.upsertDoc(doc)
+            } catch (e: Exception) {
+                toast = "Lỗi lưu dữ liệu: ${e.message ?: "không rõ nguyên nhân"}"
+                onError("Lỗi lưu dữ liệu: ${e.message ?: "không rõ nguyên nhân"}")
+                return@launch
             }
             toast = "Đã lưu văn bản"
             onDone()
         }
     }
 
-    fun trashDoc(id: String) = mutate { d ->
-        val doc = d.docs.firstOrNull { it.id == id } ?: return@mutate d
-        d.copy(docs = d.docs.filter { it.id != id }, trash = listOf(doc.copy(deletedAt = nowIso())) + d.trash)
+    fun trashDoc(id: String) {
+        viewModelScope.launch { runCatching { repo.moveToTrash(id) } }
     }
 
-    fun restoreDoc(id: String) = viewModelScope.launch {
-        val doc = data.trash.firstOrNull { it.id == id } ?: return@launch
-        var restored = doc.copy(deletedAt = null)
-        if (data.docs.any { it.id == restored.id }) {
-            val nid = newId("doc")
-            withContext(Dispatchers.IO) {
-                store.readAttachment(restored)?.let { store.saveAttachmentBytes(nid, it.name, it.bytes) }
-            }
-            restored = restored.copy(id = nid)
-        }
-        mutate { d -> d.copy(trash = d.trash.filter { it.id != id }, docs = listOf(restored) + d.docs) }
+    fun restoreDoc(id: String) {
+        viewModelScope.launch { runCatching { repo.restoreFromTrash(id) } }
     }
 
     fun purgeDoc(id: String) {
-        store.deleteAttachment(id)
-        mutate { d -> d.copy(trash = d.trash.filter { it.id != id }) }
+        viewModelScope.launch { runCatching { repo.purgeDoc(id) } }
     }
 
     fun emptyTrash() {
-        data.trash.forEach { store.deleteAttachment(it.id) }
-        mutate { d -> d.copy(trash = emptyList()) }
+        viewModelScope.launch { runCatching { repo.emptyTrash() } }
     }
 
     // ---- danh mục ----
@@ -268,41 +295,40 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun addCategory(isType: Boolean, name: String): Boolean {
         val v = name.trim()
         if (v.isEmpty()) return false
-        val list = if (isType) data.types else data.fields
-        if (list.any { it.lowercase() == v.lowercase() }) return false
-        mutate { d -> if (isType) d.copy(types = d.types + v) else d.copy(fields = d.fields + v) }
+        val list = if (isType) types.value else fields.value
+        if (list.any { it.equals(v, ignoreCase = true) }) return false
+        viewModelScope.launch { runCatching { repo.addCategory(isType, v) } }
         return true
     }
 
     fun renameCategory(isType: Boolean, old: String, new: String): Boolean {
         val v = new.trim()
         if (v.isEmpty() || v == old) return true
-        val list = if (isType) data.types else data.fields
-        if (list.any { it.lowercase() == v.lowercase() }) return false
-        mutate { d ->
-            if (isType) d.copy(types = d.types.map { if (it == old) v else it }, docs = d.docs.map { if (it.type == old) it.copy(type = v) else it })
-            else d.copy(fields = d.fields.map { if (it == old) v else it }, docs = d.docs.map { if (it.field == old) it.copy(field = v) else it })
-        }
+        val list = if (isType) types.value else fields.value
+        if (list.any { it.equals(v, ignoreCase = true) }) return false
+        viewModelScope.launch { runCatching { repo.renameCategory(isType, old, v) } }
         return true
     }
 
-    fun deleteCategory(isType: Boolean, name: String) = mutate { d ->
-        if (isType) d.copy(types = d.types.filter { it != name }, docs = d.docs.map { if (it.type == name) it.copy(type = "") else it })
-        else d.copy(fields = d.fields.filter { it != name }, docs = d.docs.map { if (it.field == name) it.copy(field = "") else it })
+    fun deleteCategory(isType: Boolean, name: String) {
+        viewModelScope.launch { runCatching { repo.deleteCategory(isType, name) } }
     }
 
-    fun usageCount(isType: Boolean, name: String) = data.docs.count { (if (isType) it.type else it.field) == name }
+    fun usageCount(isType: Boolean, name: String): Int =
+        (if (isType) typeUsage.value else fieldUsage.value)[name] ?: 0
 
     // ---- liên kết ----
 
     fun addRelation(from: String, to: String, type: String): Boolean {
         if (from == to) return false
-        if (data.relations.any { it.from == from && it.to == to && it.type == type }) return false
-        mutate { d -> d.copy(relations = d.relations + Relation(newId("rel"), from, to, type, nowIso())) }
+        if (allRelations.value.any { it.from == from && it.to == to && it.type == type }) return false
+        viewModelScope.launch { runCatching { repo.addRelation(from, to, type) } }
         return true
     }
 
-    fun removeRelation(id: String) = mutate { d -> d.copy(relations = d.relations.filter { it.id != id }) }
+    fun removeRelation(id: String) {
+        viewModelScope.launch { runCatching { repo.removeRelation(id) } }
+    }
 
     // ---- tệp đính kèm ----
 
@@ -337,7 +363,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     n to tmp
                 }
                 try {
-                    Extractor.analyze(f, name, data.types, data.issuers())
+                    Extractor.analyze(f, name, types.value, issuersList.value)
                 } finally {
                     f.delete()
                 }
@@ -355,7 +381,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val name = doc.fileName ?: error("Văn bản chưa có file đính kèm.")
                 val f = store.attachFile(doc.id, name)
                 if (!f.exists()) error("Không tìm thấy file đính kèm.")
-                Extractor.analyze(f, name, data.types, data.issuers())
+                Extractor.analyze(f, name, types.value, issuersList.value)
             }
             ocrBusy = false
             onDone(res)
@@ -367,8 +393,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun exportBackup(uri: Uri, zip: Boolean) {
         viewModelScope.launch {
             busy = true
-            val snapshot = data
-            val ok = withContext(Dispatchers.IO) {
+            val snapshot = withContext(Dispatchers.IO) { runCatching { repo.snapshot() }.getOrNull() }
+            val ok = snapshot != null && withContext(Dispatchers.IO) {
                 runCatching {
                     getApplication<Application>().contentResolver.openOutputStream(uri)!!.use { out ->
                         if (zip) store.exportZip(snapshot, out) else store.exportJson(snapshot, out)
@@ -376,24 +402,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }.isSuccess
             }
             busy = false
-            if (ok) {
+            if (ok && snapshot != null) {
                 val now = System.currentTimeMillis()
                 lastBackupMs = now
                 backupReminderDismissed = false
-                saver.execute { runCatching { store.writeLastBackupEpochMs(now) } }
+                withContext(Dispatchers.IO) { runCatching { store.writeLastBackupEpochMs(now) } }
+                infoDialog = "Đã sao lưu ${snapshot.docs.size} văn bản + ${snapshot.trash.size} trong thùng rác."
+            } else {
+                infoDialog = "Sao lưu thất bại."
             }
-            infoDialog = if (ok) "Đã sao lưu ${snapshot.docs.size} văn bản + ${snapshot.trash.size} trong thùng rác." else "Sao lưu thất bại."
         }
     }
 
     fun importBackup(uri: Uri, mode: ImportMode) {
         viewModelScope.launch {
             busy = true
-            val cur = data
+            val cur = withContext(Dispatchers.IO) { runCatching { repo.snapshot() }.getOrElse { Data() } }
             val res = withContext(Dispatchers.IO) { runCatching { store.import(cur, uri, mode) } }
             busy = false
             res.onSuccess { r ->
-                commit(r.data)
+                withContext(Dispatchers.IO) { runCatching { repo.replaceAll(r.data) } }
                 var msg = "Khôi phục hoàn tất!\n\nĐã thêm: ${r.added} văn bản"
                 if (r.skipped > 0) msg += "\nBỏ qua do trùng: ${r.skipped} văn bản"
                 if (r.trash > 0) msg += "\nThùng rác: ${r.trash} văn bản"
