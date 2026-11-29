@@ -3,6 +3,7 @@ package vn.tuvanban
 import android.app.Application
 import android.net.Uri
 import android.provider.Settings
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -143,8 +144,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun mutate(f: (Data) -> Data) = commit(f(data))
 
+    private val searchIndex by derivedStateOf {
+        data.docs.associate { it.id to haystack(it) }
+    }
+
+    val issuersList: List<String> by derivedStateOf { data.issuers() }
+    val yearsList: List<String> by derivedStateOf { data.years() }
+
+    val filteredDocs: List<Doc> by derivedStateOf { filtered() }
+
     fun filtered(): List<Doc> {
         val kw = foldVi(query.trim())
+        val idx = searchIndex
         val base = data.docs.filter { d ->
             (tab != 1 || d.starred) &&
                 (tab != 2 || d.frequent) &&
@@ -152,7 +163,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 (fField.isEmpty() || d.field == fField) &&
                 (fIssuer.isEmpty() || d.issuer == fIssuer) &&
                 (fYear.isEmpty() || d.date.startsWith(fYear)) &&
-                (kw.isEmpty() || haystack(d).contains(kw))
+                (kw.isEmpty() || (idx[d.id] ?: "").contains(kw))
         }
         return when (sortOrder) {
             SortOrder.UPDATED_DESC -> base

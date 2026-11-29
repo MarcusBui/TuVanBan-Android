@@ -92,10 +92,15 @@ fun newId(prefix: String): String =
 
 // ---- ngày dd/MM/yyyy <-> ISO ----
 
-fun isoToVn(iso: String): String = try {
-    LocalDate.parse(iso).format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
-} catch (e: Exception) {
-    ""
+private val VN_DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy")
+
+fun isoToVn(iso: String): String {
+    if (iso.isEmpty()) return ""
+    return try {
+        LocalDate.parse(iso).format(VN_DATE_FMT)
+    } catch (e: Exception) {
+        ""
+    }
 }
 
 fun formatDate(iso: String): String {

@@ -153,7 +153,7 @@ fun HomeScreen(vm: AppViewModel) {
 
 @Composable
 private fun DocList(vm: AppViewModel) {
-    val list = vm.filtered()
+    val list = vm.filteredDocs
     val data = vm.data
     Column(Modifier.fillMaxSize()) {
         OutlinedTextField(
@@ -185,8 +185,8 @@ private fun DocList(vm: AppViewModel) {
             item { SortDropdown(vm.sortOrder) { vm.sortOrder = it } }
             item { FilterDropdown("Loại", vm.fType, data.types) { vm.fType = it } }
             item { FilterDropdown("Lĩnh vực", vm.fField, data.fields) { vm.fField = it } }
-            item { FilterDropdown("Cơ quan", vm.fIssuer, data.issuers()) { vm.fIssuer = it } }
-            item { FilterDropdown("Năm", vm.fYear, data.years()) { vm.fYear = it } }
+            item { FilterDropdown("Cơ quan", vm.fIssuer, vm.issuersList) { vm.fIssuer = it } }
+            item { FilterDropdown("Năm", vm.fYear, vm.yearsList) { vm.fYear = it } }
         }
 
         if (vm.needsBackupReminder()) {
@@ -222,7 +222,7 @@ private fun DocList(vm: AppViewModel) {
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 92.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                items(list, key = { it.id }) { d ->
+                items(list, key = { it.id }, contentType = { "doc" }) { d ->
                     DocCard(
                         d = d,
                         onClick = { vm.push(Screen.Detail(d.id)) },
@@ -312,7 +312,7 @@ private fun DocCard(d: Doc, onClick: () -> Unit, onStar: () -> Unit, onFreq: () 
         onClick = onClick,
         colors = CardDefaults.cardColors(containerColor = Color.White),
         border = BorderStroke(1.dp, CardBorder),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         shape = RoundedCornerShape(16.dp),
     ) {
         Row(
