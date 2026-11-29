@@ -28,6 +28,14 @@ enum class ImportMode { Merge, Overwrite }
 
 class ImportResult(val data: Data, val added: Int, val skipped: Int, val trash: Int)
 
+/**
+ * File đính kèm + sao lưu / khôi phục (định dạng tvb-json v2 / tvb-zip v1).
+ *
+ * Từ bản Room, dữ liệu chính sống trong [TvbDatabase], không còn đọc/ghi
+ * toàn bộ qua [load]/[save] mỗi lần sửa. Hai hàm đó chỉ còn dùng 1 lần
+ * trong [DocRepository.migrateIfNeeded] để chuyển dữ liệu cũ sang Room;
+ * file data.json / data.json.bak được giữ lại làm bản dự phòng.
+ */
 class Store(private val ctx: Context) {
     val json = Json {
         ignoreUnknownKeys = true
@@ -290,6 +298,10 @@ class Store(private val ctx: Context) {
                     fun load(doc: Doc): Attachment? {
                         val m = files.firstOrNull { (it as? JsonObject)?.str("docId") == doc.id } as? JsonObject ?: return null
                         val bytes = entry(m.str("path")) ?: return null
+                        // Kiểm tra toàn vẹn: manifest ghi sha256 lúc xuất; file nào
+                        // không khớp (sao lưu hỏng) thì bỏ file đó, giữ lại văn bản.
+                        val expected = m.str("sha256")
+                        if (expected.isNotEmpty() && sha256(bytes) != expected.lowercase()) return null
                         val name = m.str("fileName").ifEmpty { "tep_dinh_kem" }
                         return Attachment(bytes, name, m.str("fileType").ifEmpty { guessMime(name) })
                     }
