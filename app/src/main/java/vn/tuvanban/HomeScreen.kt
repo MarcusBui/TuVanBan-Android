@@ -67,7 +67,8 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.paging.LoadState
 import androidx.paging.compose.collectAsLazyPagingItems
-import androidx.paging.compose.items
+import androidx.paging.compose.itemContentType
+import androidx.paging.compose.itemKey
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -231,7 +232,12 @@ private fun DocList(vm: AppViewModel) {
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 92.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                items(lazyDocs, key = { it.id }, contentType = { "doc" }) { d ->
+                items(
+                    count = lazyDocs.itemCount,
+                    key = lazyDocs.itemKey { it.id },
+                    contentType = lazyDocs.itemContentType { "doc" },
+                ) { index ->
+                    val d = lazyDocs[index]
                     if (d != null) {
                         DocCard(
                             d = d,
@@ -273,7 +279,7 @@ private fun SortDropdown(current: SortOrder, onSelect: (SortOrder) -> Unit) {
             trailingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = null) },
         )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            SortOrder.entries.forEach { order ->
+            SortOrder.values().forEach { order ->
                 DropdownMenuItem(
                     text = {
                         Text(
