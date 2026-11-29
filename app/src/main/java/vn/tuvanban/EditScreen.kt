@@ -39,10 +39,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -54,11 +57,36 @@ import java.time.format.DateTimeFormatter
 
 @Composable
 fun EditScreen(vm: AppViewModel, id: String?) {
-    val old = id?.let { vm.docById(it) }
+    // Văn bản cũ tải từ Room (bất đồng bộ); form chỉ hiện khi đã tải xong
+    // để các ô nhập khởi tạo đúng giá trị cũ.
+    var old by remember(id) { mutableStateOf<Doc?>(null) }
+    var loaded by remember(id) { mutableStateOf(id == null) }
+    LaunchedEffect(id) {
+        if (id != null) {
+            old = vm.getDoc(id)
+            loaded = true
+        }
+    }
+    if (!loaded) {
+        Scaffold(topBar = { BackTopBar(if (id == null) "Thêm văn bản mới" else "Chỉnh sửa văn bản", onBack = { vm.back() }) }) { pad ->
+            Column(
+                Modifier.padding(pad).fillMaxSize(),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) { CircularProgressIndicator(color = Brand) }
+        }
+        return
+    }
     if (id != null && old == null) {
         LaunchedEffect(Unit) { vm.back() }
         return
     }
+    EditForm(vm, id, old)
+}
+
+@Composable
+private fun EditForm(vm: AppViewModel, id: String?, old: Doc?) {
+    val scope = rememberCoroutineScope()
     var code by remember(id) { mutableStateOf(old?.code ?: "") }
     var title by remember(id) { mutableStateOf(old?.title ?: "") }
     var type by remember(id) { mutableStateOf(old?.type ?: "") }
@@ -141,18 +169,26 @@ fun EditScreen(vm: AppViewModel, id: String?) {
     fun doSave() {
         if (saving) return
         saving = true
-        vm.saveDoc(Draft(id, code, title, type, field, issuer, signer, position, date, note, newFile, removeFile)) {
-            vm.back()
-        }
+        vm.saveDoc(
+            Draft(id, code, title, type, field, issuer, signer, position, date, note, newFile, removeFile),
+            onDone = { vm.back() },
+            // Sửa lỗi nút Lưu kẹt: lưu lỗi thì mở lại nút và giữ nguyên form.
+            onError = { msg ->
+                error = msg
+                saving = false
+            },
+        )
     }
 
     fun trySave() {
         if (title.isBlank()) { error = "Vui lòng nhập tên văn bản / trích yếu."; return }
         if (vnToIso(date) == null) { error = "Ngày ban hành không hợp lệ. Hãy nhập dạng dd/mm/yyyy (ví dụ 21/01/2009)."; return }
         error = ""
-        val d = vm.findDuplicate(code, id)
-        if (d != null) { dup = d; return }
-        doSave()
+        scope.launch {
+            val d = vm.findDuplicate(code, id)
+            if (d != null) { dup = d; return@launch }
+            doSave()
+        }
     }
 
     val shownFile = when {
@@ -189,8 +225,10 @@ fun EditScreen(vm: AppViewModel, id: String?) {
                     label = { Text("Tên văn bản / Trích yếu *") }, minLines = 3,
                     shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth(),
                 )
-                PickerField("Loại văn bản", type, vm.data.types, "(chưa chọn)") { type = it }
-                PickerField("Lĩnh vực", field, vm.data.fields, "(chưa chọn)") { field = it }
+                val types by vm.types.collectAsState()
+                val fields by vm.fields.collectAsState()
+                PickerField("Loại văn bản", type, types, "(chưa chọn)") { type = it }
+                PickerField("Lĩnh vực", field, fields, "(chưa chọn)") { field = it }
             }
 
             SectionCard(title = "Cơ quan & Ký duyệt") {
@@ -199,7 +237,7 @@ fun EditScreen(vm: AppViewModel, id: String?) {
                     label = { Text("Cơ quan ban hành") }, singleLine = true,
                     shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth(),
                 )
-                val issuers = vm.data.issuers()
+                val issuers by vm.issuersList.collectAsState()
                 if (issuers.isNotEmpty()) {
                     PickerField("Gợi ý cơ quan đã dùng", "", issuers, "Chọn nhanh từ danh sách") { if (it.isNotEmpty()) issuer = it }
                 }
