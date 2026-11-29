@@ -96,18 +96,18 @@ private fun openOrShare(ctx: Context, vm: AppViewModel, doc: Doc, share: Boolean
 
 @Composable
 fun DetailScreen(vm: AppViewModel, id: String) {
-    var doc by remember { mutableStateOf<Doc?>(null) }
+    var docState by remember { mutableStateOf<Doc?>(null) }
     var notFound by remember { mutableStateOf(false) }
     LaunchedEffect(id) {
         vm.docFlow(id).collect { d ->
-            if (d == null) notFound = true else doc = d
+            if (d == null) notFound = true else docState = d
         }
     }
     if (notFound) {
         LaunchedEffect(Unit) { vm.back() }
         return
     }
-    val doc = doc ?: return
+    val doc = docState ?: return
 
     val ctx = LocalContext.current
     var confirmDelete by remember { mutableStateOf(false) }
