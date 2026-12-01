@@ -420,8 +420,11 @@ object DocParser {
                 break
             }
         }
-        if (docType == null && code != null) {
-            for (part in code.split('/').drop(1).reversed()) {
+        // `code` là var bị closure tryLine() giữ nên Kotlin không smart-cast
+        // được sau khi kiểm tra null — copy sang val trước.
+        val codeNow = code
+        if (docType == null && codeNow != null) {
+            for (part in codeNow.split('/').drop(1).reversed()) {
                 val t = CODE_TYPES[part.split('-').first().uppercase()]
                 if (t != null) {
                     docType = t
