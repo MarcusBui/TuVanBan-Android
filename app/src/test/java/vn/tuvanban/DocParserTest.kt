@@ -80,4 +80,155 @@ class DocParserTest {
         assertEquals("Báo cáo kết quả thực hiện nhiệm vụ năm 2023 và phương hướng năm 2024", p.title)
         assertEquals("Lê Thị Cúc", p.signer)
     }
+
+    @Test
+    fun ngayOcrChuNghieng() {
+        // OCR chữ nghiêng đọc "1" thành "l": "ngàyl7", "tháng ll".
+        val s = """
+            ỦY BAN NHÂN DÂN TỈNH ABC
+            Số: 123/QĐ-UBND
+            CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM
+            Độc lập - Tự do - Hạnh phúc
+            Hà Nội, ngàyl7 tháng ll năm 2026
+            QUYẾT ĐỊNH
+            Về việc thành lập tổ công tác
+        """.trimIndent()
+        val p = DocParser.parse(s, types, emptyList())
+        assertEquals("2026-11-17", p.date)
+    }
+
+    @Test
+    fun ngayDinhDangDinh() {
+        // OCR dính chữ và số: "ngày17 tháng 11 năm 2026".
+        val s = """
+            ỦY BAN NHÂN DÂN TỈNH ABC
+            Số: 123/QĐ-UBND
+            CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM
+            Độc lập - Tự do - Hạnh phúc
+            Hà Nội, ngày17 tháng 11 năm 2026
+            QUYẾT ĐỊNH
+            Về việc thành lập tổ công tác
+        """.trimIndent()
+        val p = DocParser.parse(s, types, emptyList())
+        assertEquals("2026-11-17", p.date)
+    }
+
+    @Test
+    fun ngayBoTrichDanGiuaDong() {
+        // Ngày trong câu viện dẫn nằm GIỮA dòng (không ở đầu dòng) phải bị
+        // bỏ qua — ngày ban hành thật nằm ở dòng sau.
+        val s = """
+            ỦY BAN NHÂN DÂN TỈNH ABC
+            Xét đề nghị của Giám đốc Sở Tài chính tại Công văn số 45/STC ngày 10 tháng 1 năm 2023;
+            Số: 123/QĐ-UBND
+            CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM
+            Độc lập - Tự do - Hạnh phúc
+            Hà Nội, ngày 5 tháng 3 năm 2024
+            QUYẾT ĐỊNH
+            Về việc thành lập tổ công tác
+        """.trimIndent()
+        val p = DocParser.parse(s, types, emptyList())
+        assertEquals("2024-03-05", p.date)
+    }
+
+    @Test
+    fun coQuanKhopMo() {
+        // OCR mất dấu + sai chính tả: "TRUNG DOAN CSCD SO 7" vẫn khớp về
+        // đúng tên trong danh mục.
+        val s = """
+            TRUNG DOAN CSCD SO 7
+            Số: 12/KH-E07
+            CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM
+            Độc lập - Tự do - Hạnh phúc
+            Hà Nội, ngày 5 tháng 3 năm 2024
+            KẾ HOẠCH
+            Về việc huấn luyện
+        """.trimIndent()
+        val p = DocParser.parse(s, types, listOf("Trung đoàn CSCĐ số 7"))
+        assertEquals("Trung đoàn CSCĐ số 7", p.issuer)
+    }
+
+    @Test
+    fun tieuDeChuHoa() {
+        // Trích yếu IN HOA toàn bộ (OCR) được hạ về Title Case.
+        val s = """
+            THỦ TƯỚNG CHÍNH PHỦ
+            Số: 15/2009/QĐ-TTg
+            CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM
+            Độc lập - Tự do - Hạnh phúc
+            Hà Nội, ngày 21 tháng 01 năm 2009
+            QUYẾT ĐỊNH
+            VỀ VIỆC HƯỞNG CHẾ ĐỘ PHỤ CẤP ĐẶC THÙ QUÂN SỰ
+            THỦ TƯỚNG CHÍNH PHỦ
+        """.trimIndent()
+        val p = DocParser.parse(s, types, emptyList())
+        assertEquals("Quyết định về việc hưởng chế độ phụ cấp đặc thù quân sự", p.title)
+    }
+
+    @Test
+    fun loaiTieuDeGhepDong() {
+        // Tiêu đề loại + trích yếu gộp một dòng.
+        val s = """
+            ỦY BAN NHÂN DÂN TỈNH ABC
+            Số: 123/QĐ-UBND
+            CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM
+            Độc lập - Tự do - Hạnh phúc
+            Hà Nội, ngày 5 tháng 3 năm 2024
+            QUYẾT ĐỊNH Về việc thành lập tổ công tác
+            TM. ỦY BAN NHÂN DÂN
+            CHỦ TỊCH
+            Lê Thị Cúc
+        """.trimIndent()
+        val p = DocParser.parse(s, types, emptyList())
+        assertEquals("Quyết định", p.docType)
+        assertEquals("Quyết định về việc thành lập tổ công tác", p.title)
+    }
+
+    @Test
+    fun soNamOOcr() {
+        // OCR đọc "S" thành "5": "5ố: 45/BC-UBND".
+        val s = """
+            SỞ Y TẾ
+            5ố: 45/BC-UBND
+            CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM
+            Độc lập - Tự do - Hạnh phúc
+            Hà Nội, ngày 5 tháng 3 năm 2024
+            BÁO CÁO
+            Kết quả thực hiện nhiệm vụ
+        """.trimIndent()
+        val p = DocParser.parse(s, types, emptyList())
+        assertEquals("45/BC-UBND", p.code)
+    }
+
+    @Test
+    fun congVanKinhGuiKhongTieuDe() {
+        // Không có tiêu đề loại nhưng có "Kính gửi:" → Công văn.
+        val s = """
+            SỞ Y TẾ
+            Số: 123/SYT-NVY
+            CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM
+            Độc lập - Tự do - Hạnh phúc
+            Hà Nội, ngày 5 tháng 3 năm 2024
+            V/v hướng dẫn công tác phòng chống dịch
+            Kính gửi: Các bệnh viện
+        """.trimIndent()
+        val p = DocParser.parse(s, types, emptyList())
+        assertEquals("Công văn", p.docType)
+    }
+
+    @Test
+    fun coQuanKhongSnapKhacSoHieu() {
+        // "số 8" vs "số 7" là 2 đơn vị khác nhau — không được snap nhầm.
+        val s = """
+            TRUNG ĐOÀN CSCĐ SỐ 8
+            Số: 12/KH-E08
+            CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM
+            Độc lập - Tự do - Hạnh phúc
+            Hà Nội, ngày 5 tháng 3 năm 2024
+            KẾ HOẠCH
+            Về việc huấn luyện
+        """.trimIndent()
+        val p = DocParser.parse(s, types, listOf("Trung đoàn CSCĐ số 7"))
+        assertEquals("Trung đoàn CSCĐ số 8", p.issuer)
+    }
 }
