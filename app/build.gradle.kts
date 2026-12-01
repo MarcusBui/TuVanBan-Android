@@ -13,8 +13,13 @@ android {
         applicationId = "vn.tuvanban"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
+        // Tesseract4Android kèm .so native cho 4 ABI; chỉ giữ ARM (máy thật)
+        // để APK nhẹ — bỏ x86/x86_64 (chỉ có trên giả lập).
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
     }
 
     signingConfigs {
@@ -81,6 +86,13 @@ dependencies {
     implementation("androidx.paging:paging-compose:3.3.2")
     implementation("net.i2p.crypto:eddsa:0.3.0")
     implementation("com.google.mlkit:text-recognition:16.0.0")
+    // OCR chính: Tesseract 5 + model tiếng Việt `vie` (TesseractOcr.kt).
+    // ML Kit Latin KHÔNG có model tiếng Việt nên đọc văn bản scan sai dấu —
+    // Tesseract `vie` là engine offline tốt nhất cho văn bản in tiếng Việt,
+    // giống bản Windows và Law Viewer. Tesseract4Android 4.9.0 = Tesseract
+    // 5.5.1, hỗ trợ 16 KB page size của Android 15, minSdk 21; phát hành qua
+    // JitPack (xem settings.gradle.kts). ML Kit giữ lại làm dự phòng.
+    implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("androidx.room:room-testing:2.6.1")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1")
