@@ -13,6 +13,9 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // JitPack: Tesseract4Android (cz.adaptech.tesseract4android:4.9.0)
+        // chỉ phát hành ở đây, không có trên Maven Central.
+        maven("https://jitpack.io")
     }
 }
 rootProject.name = "TuVanBan"

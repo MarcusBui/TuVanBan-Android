@@ -16,3 +16,6 @@
 # ML Kit Text Recognition
 -keep class com.google.mlkit.vision.text.** { *; }
 -dontwarn com.google.mlkit.vision.text.**
+
+# Tesseract4Android: giữ API JNI (TessBaseAPI) khỏi bị R8 đổi tên/xóa.
+-keep class com.googlecode.tesseract.android.** { *; }
