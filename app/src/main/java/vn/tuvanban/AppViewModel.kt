@@ -363,7 +363,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     n to tmp
                 }
                 try {
-                    Extractor.analyze(f, name, types.value, issuersList.value)
+                    Extractor.analyze(app, f, name, types.value, issuersList.value)
                 } finally {
                     f.delete()
                 }
@@ -381,7 +381,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val name = doc.fileName ?: error("Văn bản chưa có file đính kèm.")
                 val f = store.attachFile(doc.id, name)
                 if (!f.exists()) error("Không tìm thấy file đính kèm.")
-                Extractor.analyze(f, name, types.value, issuersList.value)
+                Extractor.analyze(getApplication(), f, name, types.value, issuersList.value)
             }
             ocrBusy = false
             onDone(res)
