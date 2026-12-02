@@ -12,6 +12,7 @@ import android.graphics.Paint
 import android.graphics.pdf.PdfRenderer
 import android.media.ExifInterface
 import android.os.ParcelFileDescriptor
+import android.util.Log
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
@@ -83,17 +84,33 @@ object Extractor {
     private suspend fun ocrSmart(context: Context, bitmaps: List<Bitmap>, kind: String): Pair<String, String> {
         val tesseractMethod = "$kind bằng Tesseract (tiếng Việt)"
         val mlkitMethod = "$kind bằng ML Kit (dự phòng)"
+        var tessError: Throwable? = null
         try {
             TesseractOcr.prepare(context)
             val text = TesseractOcr.ocrBitmaps(context, bitmaps)
             return text to tesseractMethod
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            // Rớt về ML Kit: lần đầu chưa có mạng để tải model, hoặc máy lỗi native.
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            // Giữ lại lỗi Tesseract để báo rõ khi ML Kit cũng lỗi — trước đây
+            // lỗi Tesseract bị nuốt lặng, màn hình chỉ hiện mỗi message khó
+            // hiểu của ML Kit (vd "j3.S0"). Bắt Throwable (không chỉ
+            // Exception) để lỗi native (vd thiếu .so) cũng được rớt về ML Kit.
+            tessError = e
+            Log.e("Extractor", "Tesseract thất bại, rớt về ML Kit", e)
         }
-        val sb = StringBuilder()
-        for (b in bitmaps) sb.append(ocr(b)).append('\n')
-        return sb.toString() to mlkitMethod
+        try {
+            val sb = StringBuilder()
+            for (b in bitmaps) sb.append(ocr(b)).append('\n')
+            return sb.toString() to mlkitMethod
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Log.e("Extractor", "ML Kit cũng thất bại", e)
+            val tessMsg = tessError?.let { "${it.javaClass.simpleName}: ${it.message}" } ?: "không rõ"
+            val mlMsg = "${e.javaClass.simpleName}: ${e.message}"
+            error("Không nhận diện được file này. Tesseract lỗi ($tessMsg); ML Kit lỗi ($mlMsg).")
+        }
     }
 
     private fun decodeImage(f: File): Bitmap {
@@ -224,3 +241,4 @@ object Extractor {
             .replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
     }
 }
+
