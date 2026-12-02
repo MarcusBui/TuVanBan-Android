@@ -1,5 +1,6 @@
 package vn.tuvanban
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -11,6 +12,7 @@ import android.graphics.Paint
 import android.graphics.pdf.PdfRenderer
 import android.media.ExifInterface
 import android.os.ParcelFileDescriptor
+import android.util.Log
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
@@ -21,32 +23,35 @@ import java.io.File
 import java.text.Normalizer
 import java.util.zip.ZipFile
 import kotlin.coroutines.resume
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.coroutines.resumeWithException
 
 class Analysis(val method: String, val text: String, val fields: Parsed)
 
 /**
  * Đọc nội dung file đính kèm rồi tách thông tin:
- * DOCX / TXT đọc thẳng; ảnh và PDF được OCR bằng ML Kit (chạy offline trên máy).
+ * DOCX / TXT đọc thẳng; ảnh và PDF được OCR bằng Tesseract 5 + model tiếng Việt
+ * `vie` (chạy offline trên máy sau lần tải model đầu tiên). Nếu Tesseract chưa
+ * sẵn sàng (lần đầu mất mạng nên chưa tải được model, hoặc máy không chạy được
+ * thư viện native) thì tự rớt về ML Kit Latin làm dự phòng.
  */
 object Extractor {
-    suspend fun analyze(file: File, name: String, types: List<String>, issuers: List<String>): Analysis =
+    suspend fun analyze(context: Context, file: File, name: String, types: List<String>, issuers: List<String>): Analysis =
         withContext(Dispatchers.Default) {
             val ext = name.substringAfterLast('.', "").lowercase()
             val (text, method) = when (ext) {
                 "docx" -> docxText(file) to "DOCX"
                 "txt" -> file.readText() to "TXT"
-                "pdf" -> ocrPdf(file) to "OCR PDF"
+                "pdf" -> ocrPdf(context, file)
                 "png", "jpg", "jpeg", "bmp", "webp", "gif" -> {
                     val bmp = decodeImage(file)
                     val pre = preprocessForOcr(bmp)
                     if (pre !== bmp) bmp.recycle()
-                    val t = try {
-                        ocr(pre)
+                    try {
+                        ocrSmart(context, listOf(pre), "OCR ảnh")
                     } finally {
                         pre.recycle()
                     }
-                    t to "OCR ảnh"
                 }
                 else -> error("Định dạng này chưa hỗ trợ nhận diện (hỗ trợ: PDF, DOCX, TXT, ảnh PNG/JPG).")
             }
@@ -71,6 +76,43 @@ object Extractor {
             }
     }
 
+    /**
+     * OCR bằng Tesseract `vie` trước; nếu chưa sẵn sàng (lần đầu chưa tải được
+     * model do mất mạng, hoặc máy không chạy được native) thì rớt về ML Kit
+     * Latin. Trả về cặp (text, method) để UI báo rõ engine nào đã đọc.
+     */
+    private suspend fun ocrSmart(context: Context, bitmaps: List<Bitmap>, kind: String): Pair<String, String> {
+        val tesseractMethod = "$kind bằng Tesseract (tiếng Việt)"
+        val mlkitMethod = "$kind bằng ML Kit (dự phòng)"
+        var tessError: Throwable? = null
+        try {
+            TesseractOcr.prepare(context)
+            val text = TesseractOcr.ocrBitmaps(context, bitmaps)
+            return text to tesseractMethod
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            // Giữ lại lỗi Tesseract để báo rõ khi ML Kit cũng lỗi — trước đây
+            // lỗi Tesseract bị nuốt lặng, màn hình chỉ hiện mỗi message khó
+            // hiểu của ML Kit (vd "j3.S0"). Bắt Throwable (không chỉ
+            // Exception) để lỗi native (vd thiếu .so) cũng được rớt về ML Kit.
+            tessError = e
+            Log.e("Extractor", "Tesseract thất bại, rớt về ML Kit", e)
+        }
+        try {
+            val sb = StringBuilder()
+            for (b in bitmaps) sb.append(ocr(b)).append('\n')
+            return sb.toString() to mlkitMethod
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Log.e("Extractor", "ML Kit cũng thất bại", e)
+            val tessMsg = tessError?.let { "${it.javaClass.simpleName}: ${it.message}" } ?: "không rõ"
+            val mlMsg = "${e.javaClass.simpleName}: ${e.message}"
+            error("Không nhận diện được file này. Tesseract lỗi ($tessMsg); ML Kit lỗi ($mlMsg).")
+        }
+    }
+
     private fun decodeImage(f: File): Bitmap {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(f.path, bounds)
@@ -93,7 +135,7 @@ object Extractor {
         return rotated
     }
 
-    /** Chuyển ảnh xám và tăng nhẹ độ tương phản giúp ML Kit nhận dấu tiếng Việt tốt hơn. */
+    /** Chuyển ảnh xám và tăng nhẹ độ tương phản giúp OCR nhận dấu tiếng Việt tốt hơn. */
     private fun preprocessForOcr(src: Bitmap): Bitmap {
         val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
@@ -116,8 +158,8 @@ object Extractor {
     }
 
     /** OCR trang đầu (số, ngày, tiêu đề, cơ quan) và trang cuối (người ký). */
-    private suspend fun ocrPdf(f: File): String {
-        val bitmaps = mutableListOf<Bitmap>()
+    private suspend fun ocrPdf(context: Context, f: File): Pair<String, String> {
+        val pages = mutableListOf<Bitmap>()
         var extraPage: Bitmap? = null
         val pfd = ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY)
         val renderer = try {
@@ -130,29 +172,31 @@ object Extractor {
             val n = renderer.pageCount
             if (n == 0) error("PDF không có trang nào.")
             val idx = if (n > 1) listOf(0, n - 1) else listOf(0)
-            for (i in idx) bitmaps.add(renderPage(renderer, i))
-            if (n >= 3) extraPage = renderPage(renderer, 1)
+            for (i in idx) pages.add(preprocessForOcr(renderPage(renderer, i)))
+            if (n >= 3) extraPage = preprocessForOcr(renderPage(renderer, 1))
         } finally {
             renderer.close()
             pfd.close()
         }
-        val sb = StringBuilder()
         try {
-            for (b in bitmaps) sb.append(ocr(b)).append('\n')
-            if (extraPage != null && sb.count { it.isLetterOrDigit() } < 40) {
-                sb.append(ocr(extraPage)).append('\n')
+            var (text, method) = ocrSmart(context, pages, "OCR PDF")
+            if (extraPage != null && text.count { it.isLetterOrDigit() } < 40) {
+                val (extraText, _) = ocrSmart(context, listOf(extraPage), "OCR PDF")
+                text += "\n" + extraText
             }
+            return text to method
         } finally {
-            bitmaps.forEach { it.recycle() }
+            pages.forEach { it.recycle() }
             extraPage?.recycle()
         }
-        return sb.toString()
     }
 
     private fun renderPage(r: PdfRenderer, index: Int): Bitmap {
         val page = r.openPage(index)
         try {
-            val w = 2000
+            // Rộng 2480px ≈ 300 DPI cho trang A4 dọc — Tesseract đọc chính xác hơn
+            // hẳn so với 2000px (kinh nghiệm từ Law Viewer).
+            val w = 2480
             val h = (page.height * (w.toFloat() / page.width)).toInt().coerceAtLeast(1)
             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             bmp.eraseColor(Color.WHITE)
@@ -197,3 +241,4 @@ object Extractor {
             .replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
     }
 }
+
