@@ -55,6 +55,18 @@ import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
+/** Thông báo lỗi nhận diện hiển thị cho user: chặn mã lỗi thô của thư viện
+ *  (vd "k3.R0", "j3.S0" của ML Kit) lọt ra màn hình — đó là mã nội bộ, user
+ *  không đọc được; chi tiết đã ghi vào Logcat (xem Extractor.kt). */
+private fun friendlyOcrError(e: Throwable): String {
+    val msg = e.message?.trim().orEmpty()
+    // Mã thô: một token ngắn, không khoảng trắng (vd "k3.R0"). Message dài,
+    // có nghĩa (câu tiếng Việt của app) thì giữ nguyên.
+    val rawCode = msg.isEmpty() || Regex("^[A-Za-z0-9_.\\-]{1,24}$").matches(msg)
+    return if (rawCode) "Không nhận diện được file này. Hãy kiểm tra file còn mở được không, hoặc nhập thông tin bằng tay."
+    else msg
+}
+
 @Composable
 fun EditScreen(vm: AppViewModel, id: String?) {
     // Văn bản cũ tải từ Room (bất đồng bộ); form chỉ hiện khi đã tải xong
@@ -151,7 +163,7 @@ private fun EditForm(vm: AppViewModel, id: String?, old: Doc?) {
         val cb: (Result<Analysis>) -> Unit = { r ->
             r.onSuccess { applyAnalysis(it, overwrite) }.onFailure {
                 ocrErr = true
-                ocrNote = it.message ?: "Không nhận diện được file này."
+                ocrNote = friendlyOcrError(it)
             }
         }
         if (uri != null) vm.analyzeUri(uri, cb) else if (old != null) vm.analyzeExisting(old, cb)

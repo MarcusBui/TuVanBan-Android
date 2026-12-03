@@ -19,3 +19,7 @@
 
 # Tesseract4Android: giữ API JNI (TessBaseAPI) khỏi bị R8 đổi tên/xóa.
 -keep class com.googlecode.tesseract.android.** { *; }
+
+# PdfBox-Android: giữ API trích text khỏi bị R8 đổi tên/xóa (như Law Viewer).
+-keep class com.tom_roush.pdfbox.** { *; }
+-dontwarn com.tom_roush.pdfbox.**
