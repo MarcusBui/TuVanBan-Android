@@ -1,6 +1,7 @@
 package vn.tuvanban
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DocParserTest {
@@ -230,5 +231,38 @@ class DocParserTest {
         """.trimIndent()
         val p = DocParser.parse(s, types, listOf("Trung đoàn CSCĐ số 7"))
         assertEquals("Trung đoàn CSCĐ số 8", p.issuer)
+    }
+
+    @Test
+    fun nghiQuyet04_2025() {
+        // Văn bản thật NQ 04/2025/NQ-HĐTP (text layer ABBYY, chữ OCR bẩn):
+        // "thảng" thay vì "tháng", "NGHỊ Q UYÉT" (khoảng trắng + sai dấu
+        // trong QUYẾT), "TÒA ẢN NHẢN DẰN TÓI CAO". Trước bản sửa: ngày mất
+        // (form mặc định về hôm nay), tiêu đề sai thành "Nghị quyết này
+        // hướng dẫn..." (khớp nhầm dòng trong thân văn bản).
+        val s = """
+            HỘI ĐÒNG THẨM PHÁN CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM
+            TÒA ẢN NHẢN DẰN TÓI CAO Độc lập - Tự do - Hạnh phúc
+            Số: 04/2025/NQ-HĐTP Hà Nội, ngày 30 thảng 9 năm 2025
+            NGHỊ Q UYÉT
+            Huớng dẫn áp dụng các tình tiết giảm nhẹ trách nhiệm hình sự, các tình tiết tăng nặng
+            trách nhiêm hình sư quy đinh tai Điều 51 và Điều 52 của Bô luât Hình sư
+            Căn cứ Luật Tổ chức Tòa án nhân dân số 34/2024/QH15 đã được sửa đổi,
+            bẻ sung một sổ điều theo Luật số 81/2025/QH15;
+            Hội đồng Thẩm phản Tòa ản nhân dân tối cao ban hành Nghị quyết hướng dẫn
+            áp dụng các tình tiết giảm nhẹ trách nhiệm hình sự, các tình tiết tăng nặng trách
+            nhiệm hình sự quy định tại Điểu 51 và Điều 52 của Bộ luật Hình sự.
+            Điều 1. Phạm vi điều chỉnh
+            Nghị quyết này hướng dẫn áp dụng các tình tiết giảm nhẹ trách nhiệm hình sự,
+        """.trimIndent()
+        val p = DocParser.parse(s, types, listOf("Tòa án nhân dân tối cao"))
+        assertEquals("04/2025/NQ-HĐTP", p.code)
+        assertEquals("2025-09-30", p.date)
+        assertEquals("Nghị quyết", p.docType)
+        // Tiêu đề hạ chữ đầu theo kiểu có sẵn (firstLower) nên "Huớng" thành
+        // "huớng" — giống "Quyết định về việc...".
+        assertTrue(p.title?.startsWith("Nghị quyết huớng dẫn áp dụng") == true)
+        assertTrue(p.title?.contains("giảm nhẹ trách nhiệm hình sự") == true)
+        assertEquals("Tòa án nhân dân tối cao", p.issuer)
     }
 }

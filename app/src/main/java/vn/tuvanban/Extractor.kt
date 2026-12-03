@@ -16,6 +16,9 @@ import android.util.Log
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.text.PDFTextStripper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -106,10 +109,13 @@ object Extractor {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            Log.e("Extractor", "ML Kit cũng thất bại", e)
             val tessMsg = tessError?.let { "${it.javaClass.simpleName}: ${it.message}" } ?: "không rõ"
             val mlMsg = "${e.javaClass.simpleName}: ${e.message}"
-            error("Không nhận diện được file này. Tesseract lỗi ($tessMsg); ML Kit lỗi ($mlMsg).")
+            // Mã lỗi thô của thư viện (vd "k3.R0" của ML Kit) chỉ ghi vào Logcat
+            // — user không đọc được mã đó, màn hình chỉ hiện câu tiếng Việt
+            // chung chung (xem thêm friendlyOcrError ở EditScreen.kt).
+            Log.e("Extractor", "Cả 2 engine OCR đều thất bại. Tesseract lỗi ($tessMsg); ML Kit lỗi ($mlMsg).", e)
+            error("Không nhận diện được file này. Hãy kiểm tra file còn mở được không, hoặc nhập thông tin bằng tay.")
         }
     }
 
@@ -157,8 +163,15 @@ object Extractor {
         return out
     }
 
-    /** OCR trang đầu (số, ngày, tiêu đề, cơ quan) và trang cuối (người ký). */
+    /** Đọc trang đầu (số, ngày, tiêu đề, cơ quan) và trang cuối (người ký).
+     *  Ưu tiên text layer có sẵn trong PDF (văn bản đánh máy xuất PDF, hoặc
+     *  scan đã OCR sẵn như ABBYY): đọc thẳng chữ, vừa nhanh vừa không sai
+     *  dấu như OCR lại từ ảnh. Chỉ OCR khi layer trống/rác — cùng nguyên tắc
+     *  với Law Viewer ("trích text trước, scan mới OCR"). */
     private suspend fun ocrPdf(context: Context, f: File): Pair<String, String> {
+        pdfLayerText(context, f)?.let { layer ->
+            if (layer.count { it.isLetterOrDigit() } >= 20) return layer to "Text layer trong PDF"
+        }
         val pages = mutableListOf<Bitmap>()
         var extraPage: Bitmap? = null
         val pfd = ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY)
@@ -188,6 +201,47 @@ object Extractor {
         } finally {
             pages.forEach { it.recycle() }
             extraPage?.recycle()
+        }
+    }
+
+    /** Trích text layer của trang đầu + trang cuối (2 trang parse cần) bằng
+     *  PdfBox-Android — cùng thư viện và cách dùng với Law Viewer (PdfText.kt):
+     *  PDFBoxResourceLoader.init() 1 lần, PDDocument.load, PDFTextStripper
+     *  sortByPosition. Trả null khi file không mở được / không trích được
+     *  (caller rớt về OCR như cũ). */
+    private fun pdfLayerText(context: Context, f: File): String? {
+        return try {
+            ensurePdfBox(context)
+            PDDocument.load(f).use { doc ->
+                val n = doc.numberOfPages
+                if (n == 0) return null
+                val stripper = PDFTextStripper().apply {
+                    sortByPosition = true
+                    lineSeparator = "\n"
+                }
+                val sb = StringBuilder()
+                val idx = if (n > 1) listOf(0, n - 1) else listOf(0)
+                for (i in idx) {
+                    stripper.startPage = i + 1
+                    stripper.endPage = i + 1
+                    sb.append(stripper.getText(doc)).append('\n')
+                }
+                sb.toString()
+            }
+        } catch (e: Exception) {
+            Log.e("Extractor", "Không trích được text layer PDF, sẽ OCR lại", e)
+            null
+        }
+    }
+
+    @Volatile
+    private var pdfBoxReady = false
+
+    /** PdfBox-Android bắt buộc init 1 lần trước khi dùng (xem Law Viewer). */
+    private fun ensurePdfBox(context: Context) {
+        if (!pdfBoxReady) {
+            PDFBoxResourceLoader.init(context.applicationContext)
+            pdfBoxReady = true
         }
     }
 

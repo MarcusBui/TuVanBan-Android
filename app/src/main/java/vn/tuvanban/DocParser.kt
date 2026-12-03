@@ -24,8 +24,12 @@ object DocParser {
     private val NUM_ALONE = Regex("(?iu)^(?:S|5)[ốo]\\s*[:.]?\\s*$")
     private val NUM_TOKEN = Regex("^(\\d[\\p{L}\\d\\-/.]*(?:\\s*/\\s*[\\p{L}\\d\\-]+)*)")
     private val NUM_START = Regex("(?iu)^(?:S|5)[ốo]")
-    private val DATE1 = Regex("(?iu)ng[àa]y\\s*(\\d{1,2})\\s*th[áa]ng\\s*(\\d{1,2})\\s*n[ăa]m\\s*(\\d{4})")
-    private val DATE2 = Regex("(?iu)ng[àa]y\\s*(\\d{1,2})[/.\\-](\\d{1,2})[/.\\-](\\d{4})")
+    /** Nguyên âm "a" với mọi dấu thanh — OCR hay đọc sai dấu ("tháng" thành
+     *  "thảng", "năm" thành "nam") nên ngày phải chấp nhận mọi biến thể
+     *  (vd NQ 04/2025/NQ-HĐTP: "ngày 30 thảng 9 năm 2025"). */
+    private const val A_TONES = "aàáảãạăằắẳẵặâầấẩẫậ"
+    private val DATE1 = Regex("(?iu)ng[$A_TONES]y\\s*(\\d{1,2})\\s*th[$A_TONES]ng\\s*(\\d{1,2})\\s*n[$A_TONES]m\\s*(\\d{4})")
+    private val DATE2 = Regex("(?iu)ng[$A_TONES]y\\s*(\\d{1,2})[/.\\-](\\d{1,2})[/.\\-](\\d{4})")
     private val NAME = Regex("^\\p{L}[\\p{L}\\p{M}]+(?: \\p{L}[\\p{L}\\p{M}]+){1,4}\$")
     private val SPACES = Regex("\\s+")
     private val SLASH = Regex("\\s*/\\s*")
@@ -83,6 +87,9 @@ object DocParser {
         """tỉnh\s*ủy|thành\s*ủy|đảng\s*ủy|huyện\s*ủy""",
         """cục\s+|phòng\s+|ban\s+|sở\s+|viện\s+|học\s*viện|trường\s+""",
         """chính\s*phủ|quốc\s*hội|bộ\s+[a-zà-ỹ]{2,}""",
+        // "tòa án" với mọi biến thể dấu do OCR ("TÒA ẢN", "TOA AN") — vd
+        // "TÒA ẢN NHẢN DẰN TÓI CAO" (NQ 04/2025/NQ-HĐTP).
+        """t[òo][aà]\s*[aàáảãạ]n""",
     )
 
     private fun isUpper(s: String): Boolean {
@@ -203,6 +210,25 @@ object DocParser {
         s = Regex("(?iu)(th[aàáảãạăằắẳẵặâầấẩẫậoô]{1,3}n?g?)\\s*([lI|])(\\s|$)").replace(s, "$1 1$3")
         s = Regex("(?iu)(ng[aàáảãạăằắẳẵặâầấẩẫậeêoôơuưyý]{1,4}y?)(\\d)").replace(s, "$1 $2")
         return s
+    }
+
+    /** Vị trí trong dòng gốc `l` mà tiền tố loại (dạng gập `typeFold`: không
+     *  dấu, không khoảng trắng) kết thúc — so khớp bỏ qua khoảng trắng và
+     *  dấu câu chen giữa ("QUYẾT, ĐỊNH" vẫn khớp "Quyết định"). Trả -1 nếu
+     *  không khớp. Dựa trên việc foldVi() giữ nguyên độ dài chuỗi với chữ
+     *  Việt (mỗi ký tự có dấu gập về đúng 1 ký tự gốc) nên chỉ số trên chuỗi
+     *  đã gập khớp với chuỗi gốc. */
+    private fun foldedPrefixEnd(l: String, typeFold: String): Int {
+        val lf = foldVi(l)
+        var j = 0
+        for (i in lf.indices) {
+            if (j >= typeFold.length) return i
+            val c = lf[i]
+            if (!c.isLetterOrDigit()) continue
+            if (c != typeFold[j]) return -1
+            j++
+        }
+        return if (j >= typeFold.length) l.length else -1
     }
 
     /** Tìm ngày trong các dòng cho trước. Bỏ qua dòng trích dẫn và dòng có dấu giờ;
@@ -399,12 +425,19 @@ object DocParser {
             ?: findDateIn(lines, false)
 
         // ---- loại văn bản ----
-        val ups = knownTypes.map { it.uppercase() to it }
+        // So khớp bỏ dấu + bỏ khoảng trắng: OCR hay chèn khoảng trắng trong từ
+        // ("NGHỊ Q UYÉT") và đọc sai dấu ("QUYÉT" thay vì "QUYẾT") nên so khớp
+        // nguyên chuỗi trượt — gập tên loại về dạng không dấu, không khoảng
+        // trắng rồi mới so thì thấy dòng loại (vd NQ 04/2025/NQ-HĐTP). Các loại
+        // trong danh mục gập ra đều khác nhau ("nghiquyet" ≠ "quyetdinh") nên
+        // không khớp nhầm loại khác.
+        val upsFlat = knownTypes.map { foldVi(it.uppercase()).replace(" ", "") to it }
         var typeIdx: Int? = null
         var typeRemainder: String? = null
         for ((i, l) in lines.take(45).withIndex()) {
             val k = l.filter { it.isLetterOrDigit() || it.isWhitespace() }.trim().uppercase()
-            val hit = ups.firstOrNull { it.first == k }
+            val kFlat = foldVi(k).replace(" ", "")
+            val hit = upsFlat.firstOrNull { it.first == kFlat }
             if (hit != null) {
                 docType = hit.second
                 typeIdx = i
@@ -412,11 +445,12 @@ object DocParser {
             }
             // Tiêu đề loại + trích yếu gộp một dòng (vd "QUYẾT ĐỊNH Về việc...") —
             // khớp tiền tố khi dòng < 85 ký tự (port QLVB).
-            val prefixHit = ups.firstOrNull { k.startsWith(it.first + " ") && l.length < 85 }
+            val prefixHit = upsFlat.firstOrNull { kFlat.startsWith(it.first) && l.length < 85 }
             if (prefixHit != null) {
                 docType = prefixHit.second
                 typeIdx = i
-                typeRemainder = l.drop(prefixHit.first.length).trim().trimStart(':', '.', ' ')
+                val end = foldedPrefixEnd(l, prefixHit.first)
+                typeRemainder = if (end >= 0) l.drop(end).trim().trimStart(':', '.', ' ') else null
                 break
             }
         }

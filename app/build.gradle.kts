@@ -86,6 +86,10 @@ dependencies {
     implementation("androidx.paging:paging-compose:3.3.2")
     implementation("net.i2p.crypto:eddsa:0.3.0")
     implementation("com.google.mlkit:text-recognition:16.0.0")
+    // Trích text layer PDF trước khi OCR — cùng thư viện với Law Viewer
+    // (PdfText.kt): PdfBox-Android, Java thuần, không kèm .so OCR, có sẵn
+    // trên Maven Central (không cần thêm repo).
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
     // OCR chính: Tesseract 5 + model tiếng Việt `vie` (TesseractOcr.kt).
     // ML Kit Latin KHÔNG có model tiếng Việt nên đọc văn bản scan sai dấu —
     // Tesseract `vie` là engine offline tốt nhất cho văn bản in tiếng Việt,
