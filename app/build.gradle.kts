@@ -85,7 +85,14 @@ dependencies {
     implementation("androidx.paging:paging-runtime-ktx:3.3.2")
     implementation("androidx.paging:paging-compose:3.3.2")
     implementation("net.i2p.crypto:eddsa:0.3.0")
-    implementation("com.google.mlkit:text-recognition:16.0.0")
+    // OCR dự phòng: ML Kit bản "unbundled" qua Google Play Services
+    // (PlayServicesOcrEngine.kt) — chỉ dùng khi Tesseract chưa sẵn sàng
+    // (vd không tải được vie.traineddata). Artifact chỉ ~52 KB thin client,
+    // model do Play Services tải lần đầu. Bản cũ dùng ML Kit bundled
+    // (com.google.mlkit:text-recognition) và thử OCR mà không kiểm tra Play
+    // Services có sẵn không — lỗi của nó lọt ra UI dưới dạng mã thô khó hiểu
+    // ("k3.R0", "j3.S0"). Giống Law Viewer.
+    implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.2")
     // Trích text layer PDF trước khi OCR — cùng thư viện với Law Viewer
     // (PdfText.kt): PdfBox-Android, Java thuần, không kèm .so OCR, có sẵn
     // trên Maven Central (không cần thêm repo).
