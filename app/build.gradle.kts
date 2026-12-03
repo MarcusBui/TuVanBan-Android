@@ -88,7 +88,7 @@ val vieTrainedDataSize = 531275L
 val vieTrainedDataSha256 = "79df64caf7bcfb2a27df5042ecb6121e196eada34da774956995747636d5bfa1"
 val vieTrainedDataFile = layout.buildDirectory.file("generated/assets/tessdata/vie.traineddata")
 
-fun sha256Hex(f: File): String {
+fun sha256Hex(f: java.io.File): String {
     val md = java.security.MessageDigest.getInstance("SHA-256")
     f.inputStream().use { input ->
         val buf = ByteArray(8192)
@@ -110,7 +110,7 @@ val downloadVieTrainedData by tasks.registering {
         }
         target.parentFile.mkdirs()
         logger.lifecycle("Đang tải vie.traineddata từ $vieTrainedDataUrl ...")
-        val tmp = File(target.parentFile, "vie.traineddata.tmp")
+        val tmp = java.io.File(target.parentFile, "vie.traineddata.tmp")
         try {
             val conn = java.net.URL(vieTrainedDataUrl).openConnection() as java.net.HttpURLConnection
             conn.connectTimeout = 30_000
