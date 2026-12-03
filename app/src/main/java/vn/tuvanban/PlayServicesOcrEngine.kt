@@ -132,11 +132,17 @@ class PlayServicesOcrEngine : OcrEngine {
     /**
      * Lần OCR đầu tiên Play Services phải tải model về: nếu không có mạng (hoặc
      * model chưa tải xong) ML Kit trả lỗi kỹ thuật, dịch ra tiếng Việt cho dễ hiểu.
+     * Mã lỗi thô của thư viện (vd "k3.R0" — ngắn, không có khoảng trắng) user
+     * đọc không hiểu nên cũng dịch ra câu chung (chi tiết đã ghi Logcat ở
+     * Extractor, không để mã thô lọt ra UI).
      */
     private fun friendlyError(e: Exception): Exception {
-        val msg = (e.message ?: "").lowercase()
-        return if ("download" in msg || "model" in msg || "unavailable" in msg) {
+        val msg = (e.message ?: "")
+        val lower = msg.lowercase()
+        return if ("download" in lower || "model" in lower || "unavailable" in lower) {
             Exception("Chưa tải được model OCR (lần đầu cần mạng để tải). Kiểm tra mạng rồi thử lại.")
+        } else if (msg.isBlank() || (msg.length <= 16 && !msg.any { it.isWhitespace() })) {
+            Exception("ML Kit chưa sẵn sàng (có thể model chưa tải xong hoặc Play Services lỗi). Kiểm tra mạng rồi thử lại.")
         } else {
             e
         }

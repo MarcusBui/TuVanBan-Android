@@ -22,11 +22,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -47,6 +49,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
@@ -57,6 +60,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -374,6 +378,81 @@ private fun ModeOption(selected: Boolean, title: String, subtitle: String, onCli
             Column(Modifier.weight(1f)) {
                 Text(title, fontWeight = FontWeight.SemiBold, color = Ink)
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Muted)
+            }
+        }
+    }
+}
+
+// ====================================================================== Kiểm tra nhận diện (OCR)
+
+@Composable
+fun OcrCheckScreen(vm: AppViewModel) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var running by remember { mutableStateOf(false) }
+    var results by remember { mutableStateOf<List<OcrCheck>?>(null) }
+
+    fun run() {
+        if (running) return
+        running = true
+        scope.launch {
+            results = runOcrDiagnostics(ctx.applicationContext)
+            running = false
+        }
+    }
+    LaunchedEffect(Unit) { run() }
+
+    Scaffold(topBar = { BackTopBar("Kiểm tra nhận diện", onBack = { vm.back() }) }) { pad ->
+        Column(
+            Modifier
+                .padding(pad)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text(
+                "Kiểm tra các bộ phận nhận diện (OCR) trên máy này. Nếu có mục nào " +
+                    "báo lỗi, chụp màn hình này gửi lại để được hỗ trợ.",
+                color = Muted,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            if (running && results == null) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp, color = Brand)
+                    Text("Đang kiểm tra...", color = Muted)
+                }
+            }
+            results?.let { list ->
+                SectionCard(title = "Kết quả kiểm tra") {
+                    list.forEachIndexed { idx, r ->
+                        if (idx > 0) HorizontalDivider(color = CardBorder.copy(alpha = 0.6f))
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                if (r.ok) Icons.Filled.CheckCircle else Icons.Filled.Error,
+                                contentDescription = null,
+                                tint = if (r.ok) Brand else Danger,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(r.label, fontWeight = FontWeight.SemiBold, color = Ink)
+                                Text(r.detail, style = MaterialTheme.typography.bodySmall, color = Muted)
+                            }
+                        }
+                    }
+                }
+            }
+            OutlinedButton(
+                onClick = { run() },
+                enabled = !running,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(10.dp),
+            ) {
+                Text(if (running) "Đang kiểm tra..." else "Kiểm tra lại")
             }
         }
     }

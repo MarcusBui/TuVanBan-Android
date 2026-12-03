@@ -1,3 +1,8 @@
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -64,7 +69,82 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
     }
+
+    sourceSets {
+        getByName("main") {
+            // Model OCR gói sẵn lúc build (xem task downloadVieTrainedData
+            // bên dưới): asset "tessdata/vie.traineddata" trong APK.
+            assets.srcDir(layout.buildDirectory.dir("generated/assets"))
+        }
+    }
 }
+
+// ====================================================================== Model OCR gói trong APK
+// Tải model Tesseract tiếng Việt `vie.traineddata` (531 KB) và gói vào assets
+// lúc build, để Tesseract chạy offline hoàn toàn, không cần tải qua mạng
+// lần đầu nữa. Trước đây model chỉ tải lúc OCR đầu tiên — máy nào mất mạng
+// hoặc tải lỗi (vd file bị xóa khi gỡ/cài lại app) là cả 2 engine OCR đều
+// rớt. File tải từ tesseract-ocr/tessdata_fast, kiểm tra đúng kích thước +
+// SHA-256 (khớp hằng số trong TesseractOcrEngine.kt); build FAIL rõ ràng
+// nếu tải lỗi/sai. Chỉ tải ở CI/lúc build — KHÔNG commit file nhị phân
+// vào repo (GitHub MCP làm hỏng byte).
+val vieTrainedDataUrl = "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/vie.traineddata"
+val vieTrainedDataSize = 531275L
+val vieTrainedDataSha256 = "79df64caf7bcfb2a27df5042ecb6121e196eada34da774956995747636d5bfa1"
+val vieTrainedDataFile = layout.buildDirectory.file("generated/assets/tessdata/vie.traineddata")
+
+fun sha256Hex(f: File): String {
+    val md = MessageDigest.getInstance("SHA-256")
+    f.inputStream().use { input ->
+        val buf = ByteArray(8192)
+        var n: Int
+        while (input.read(buf).also { n = it } > 0) md.update(buf, 0, n)
+    }
+    return md.digest().joinToString("") { "%02x".format(it) }
+}
+
+val downloadVieTrainedData by tasks.registering {
+    description = "Tải vie.traineddata (Tesseract, tiếng Việt) và gói vào assets"
+    group = "build"
+    outputs.file(vieTrainedDataFile)
+    doLast {
+        val target = vieTrainedDataFile.get().asFile
+        if (target.exists() && target.length() == vieTrainedDataSize && sha256Hex(target) == vieTrainedDataSha256) {
+            logger.lifecycle("vie.traineddata đã có sẵn và đúng, bỏ qua tải.")
+            return@doLast
+        }
+        target.parentFile.mkdirs()
+        logger.lifecycle("Đang tải vie.traineddata từ $vieTrainedDataUrl ...")
+        val tmp = File(target.parentFile, "vie.traineddata.tmp")
+        try {
+            val conn = URL(vieTrainedDataUrl).openConnection() as HttpURLConnection
+            conn.connectTimeout = 30_000
+            conn.readTimeout = 120_000
+            conn.setRequestProperty("User-Agent", "TuVanBan-Android")
+            if (conn.responseCode != HttpURLConnection.HTTP_OK) {
+                throw GradleException("Không tải được vie.traineddata: HTTP ${conn.responseCode} từ $vieTrainedDataUrl")
+            }
+            conn.inputStream.use { input -> tmp.outputStream().use { out -> input.copyTo(out) } }
+            conn.disconnect()
+        } catch (e: GradleException) {
+            throw e
+        } catch (e: Exception) {
+            throw GradleException("Không tải được vie.traineddata từ $vieTrainedDataUrl: ${e.message}", e)
+        }
+        if (tmp.length() != vieTrainedDataSize) {
+            tmp.delete()
+            throw GradleException("vie.traineddata tải về sai kích thước: ${tmp.length()} byte (cần $vieTrainedDataSize).")
+        }
+        if (sha256Hex(tmp) != vieTrainedDataSha256) {
+            tmp.delete()
+            throw GradleException("vie.traineddata tải về sai SHA-256 — có thể mạng lỗi hoặc file trên server đã đổi.")
+        }
+        tmp.renameTo(target)
+        logger.lifecycle("Đã tải vie.traineddata (${target.length()} byte, SHA-256 đúng).")
+    }
+}
+
+tasks.named("preBuild") { dependsOn(downloadVieTrainedData) }
 
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.06.00")

@@ -17,6 +17,9 @@ import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/** Trạng thái file model `vie.traineddata` trên máy (để chẩn đoán OCR). */
+enum class TessModelStatus { OK, MISSING, INVALID }
+
 /**
  * OCR bằng Tesseract 5 (Tesseract4Android 4.9.0) + model tiếng Việt `vie` —
  * port từ Law Viewer (TesseractOcrEngine.kt).
@@ -119,6 +122,11 @@ class TesseractOcrEngine(context: Context) : OcrEngine {
         val f = trainedDataFile()
         if (isValid(f)) return
         if (f.exists()) f.delete()
+        // 1. Copy từ asset gói trong APK (task downloadVieTrainedData tải lúc
+        // build, xem app/build.gradle.kts) — không cần mạng. Nếu asset thiếu
+        // (vd APK build trước khi có task này) thì rớt xuống tải mạng như cũ.
+        if (copyFromAssets(f)) return
+        // 2. Tải từ mạng như cũ (lần đầu cần mạng).
         val url = URL(TRAINED_DATA_URL)
         val conn = (url.openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000
@@ -142,6 +150,43 @@ class TesseractOcrEngine(context: Context) : OcrEngine {
             f.delete()
             error("Tải dữ liệu OCR tiếng Việt về nhưng file lỗi, kiểm tra mạng rồi thử lại.")
         }
+    }
+
+    /**
+     * Copy model từ asset gói trong APK (`tessdata/vie.traineddata`, task
+     * downloadVieTrainedData tải lúc build). Trả true khi copy xong và file
+     * đúng (size + SHA-256); false khi không có asset hoặc file sai (caller
+     * rớt về tải mạng). Không ném lỗi.
+     */
+    private fun copyFromAssets(target: File): Boolean {
+        return try {
+            appContext.assets.open("tessdata/vie.traineddata").use { input ->
+                target.outputStream().use { out -> input.copyTo(out) }
+            }
+            if (isValid(target)) {
+                true
+            } else {
+                target.delete()
+                false
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Trạng thái file model `vie.traineddata` trên máy, KHÔNG tải/khôi phục
+     * gì thêm — để chẩn đoán (OcrDiagnostics.kt) đo đúng hiện trạng trước
+     * khi prepare() tự sửa.
+     */
+    fun modelStatus(): Pair<TessModelStatus, String> {
+        val f = trainedDataFile()
+        if (!f.exists()) return TessModelStatus.MISSING to "Chưa có file model trên máy"
+        if (f.length() != TRAINED_DATA_SIZE) {
+            return TessModelStatus.INVALID to "File model sai kích thước (${f.length()} byte, cần $TRAINED_DATA_SIZE byte)"
+        }
+        if (!isValid(f)) return TessModelStatus.INVALID to "File model sai (SHA-256 không khớp)"
+        return TessModelStatus.OK to "Đã có, ${f.length()} byte, SHA-256 đúng"
     }
 
     override suspend fun ocrPages(file: File, indices: List<Int>): String =

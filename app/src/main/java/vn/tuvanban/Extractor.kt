@@ -8,7 +8,9 @@ import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.pdf.PdfRenderer
 import android.media.ExifInterface
+import android.os.ParcelFileDescriptor
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -131,26 +133,53 @@ object Extractor {
      * ("trích text trước, scan mới OCR").
      */
     private suspend fun ocrPdf(context: Context, f: File): Pair<String, String> {
-        val extractor = PdfBoxTextExtractor(context)
-        val pageCount = extractor.pageCount(f)
-        val idx = if (pageCount > 1) listOf(0, pageCount - 1) else listOf(0)
-        when (val res = extractor.extractPages(f, idx)) {
-            is PdfExtractResult.Text -> {
-                val text = res.fullText
-                if (res.letterCount >= MIN_LETTERS && !isGarbageTextLayer(text)) {
-                    return text to "Text layer trong PDF"
-                }
-                Log.i("Extractor", "Bỏ text layer PDF (ít chữ hoặc layer rác), sẽ OCR lại")
-            }
-            is PdfExtractResult.Error ->
-                Log.i("Extractor", "Không trích được text layer PDF, sẽ OCR lại: ${res.message}")
+        // Khởi tạo PdfBox có thể ném lỗi (vd thiếu tài nguyên khi
+        // PDFBoxResourceLoader.init()) — phải bắt NGAY Ở ĐÂY: pageCount/
+        // extractPages thì có bắt Throwable, nhưng constructor thì không,
+        // lỗi init sẽ giết toàn bộ nhận diện mà không bao giờ rớt về OCR.
+        val extractor = try {
+            PdfBoxTextExtractor(context)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Log.e("Extractor", "Không khởi tạo được PdfBox, bỏ qua text layer", e)
+            null
         }
+        var pageCount = 0
+        if (extractor != null) {
+            pageCount = extractor.pageCount(f)
+            val idx = if (pageCount > 1) listOf(0, pageCount - 1) else listOf(0)
+            when (val res = extractor.extractPages(f, idx)) {
+                is PdfExtractResult.Text -> {
+                    val text = res.fullText
+                    if (res.letterCount >= MIN_LETTERS && !isGarbageTextLayer(text)) {
+                        return text to "Text layer trong PDF"
+                    }
+                    Log.i("Extractor", "Bỏ text layer PDF (ít chữ hoặc layer rác), sẽ OCR lại")
+                }
+                is PdfExtractResult.Error ->
+                    Log.i("Extractor", "Không trích được text layer PDF, sẽ OCR lại: ${res.message}")
+            }
+        }
+        if (pageCount <= 0) pageCount = pdfPageCount(f)
+        val idx = if (pageCount > 1) listOf(0, pageCount - 1) else listOf(0)
         var (text, method) = ocrWithFallback(context, "OCR PDF") { it.ocrPages(f, idx) }
         if (pageCount >= 3 && text.count { it.isLetterOrDigit() } < 40) {
             val (extraText, _) = ocrWithFallback(context, "OCR PDF") { it.ocrPages(f, listOf(1)) }
             text += "\n" + extraText
         }
         return text to method
+    }
+
+    /** Số trang PDF qua PdfRenderer — dùng khi PdfBox không khởi tạo được. */
+    private fun pdfPageCount(f: File): Int {
+        return try {
+            ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                PdfRenderer(pfd).use { it.pageCount }
+            }
+        } catch (e: Exception) {
+            0
+        }
     }
 
     // ---------------------------------------------------------------- Ảnh

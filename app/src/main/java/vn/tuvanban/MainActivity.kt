@@ -49,6 +49,7 @@ fun AppRoot(vm: AppViewModel) {
             Screen.Trash -> TrashScreen(vm)
             Screen.Categories -> CategoriesScreen(vm)
             Screen.Backup -> BackupScreen(vm)
+            Screen.OcrCheck -> OcrCheckScreen(vm)
         }
     }
 

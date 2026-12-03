@@ -454,6 +454,15 @@ private fun MoreScreen(vm: AppViewModel) {
                 },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             )
+            HorizontalDivider(color = CardBorder)
+            ListItem(
+                headlineContent = { Text("Kiểm tra nhận diện", fontWeight = FontWeight.Medium) },
+                supportingContent = { Text("Model OCR, Tesseract, Play Services, PdfBox") },
+                leadingContent = { Icon(Icons.Filled.Search, null, tint = Brand) },
+                trailingContent = { Icon(Icons.Filled.ChevronRight, null, tint = Muted) },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                modifier = Modifier.clickable { vm.push(Screen.OcrCheck) },
+            )
         }
 
         SectionCard(title = "Giới thiệu & Bản quyền") {
