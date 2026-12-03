@@ -1,3 +1,8 @@
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -88,8 +93,8 @@ val vieTrainedDataSize = 531275L
 val vieTrainedDataSha256 = "79df64caf7bcfb2a27df5042ecb6121e196eada34da774956995747636d5bfa1"
 val vieTrainedDataFile = layout.buildDirectory.file("generated/assets/tessdata/vie.traineddata")
 
-fun sha256Hex(f: java.io.File): String {
-    val md = java.security.MessageDigest.getInstance("SHA-256")
+fun sha256Hex(f: File): String {
+    val md = MessageDigest.getInstance("SHA-256")
     f.inputStream().use { input ->
         val buf = ByteArray(8192)
         var n: Int
@@ -110,13 +115,13 @@ val downloadVieTrainedData by tasks.registering {
         }
         target.parentFile.mkdirs()
         logger.lifecycle("Đang tải vie.traineddata từ $vieTrainedDataUrl ...")
-        val tmp = java.io.File(target.parentFile, "vie.traineddata.tmp")
+        val tmp = File(target.parentFile, "vie.traineddata.tmp")
         try {
-            val conn = java.net.URL(vieTrainedDataUrl).openConnection() as java.net.HttpURLConnection
+            val conn = URL(vieTrainedDataUrl).openConnection() as HttpURLConnection
             conn.connectTimeout = 30_000
             conn.readTimeout = 120_000
             conn.setRequestProperty("User-Agent", "TuVanBan-Android")
-            if (conn.responseCode != java.net.HttpURLConnection.HTTP_OK) {
+            if (conn.responseCode != HttpURLConnection.HTTP_OK) {
                 throw GradleException("Không tải được vie.traineddata: HTTP ${conn.responseCode} từ $vieTrainedDataUrl")
             }
             conn.inputStream.use { input -> tmp.outputStream().use { out -> input.copyTo(out) } }
