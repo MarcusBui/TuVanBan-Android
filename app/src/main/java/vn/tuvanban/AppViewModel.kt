@@ -41,6 +41,7 @@ sealed interface Screen {
     object Trash : Screen
     object Categories : Screen
     object Backup : Screen
+    object OcrCheck : Screen
 }
 
 class Draft(
