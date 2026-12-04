@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.coroutines.cancellation.CancellationException
 
 enum class SortOrder(val label: String) {
     UPDATED_DESC("Mới cập nhật"),
@@ -351,24 +352,54 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- nhận diện nội dung file (OCR) ----
 
+    /**
+     * Sao chép file user chọn (URI) sang cache để nhận diện. Lỗi ở bước này
+     * (quyền bị thu hồi, copy hỏng, file 0 byte) phải báo lỗi RIÊNG rõ ràng
+     * — trước đây nó rơi vào message chung "Không nhận diện được file này"
+     * nên không biết là file hỏng hay engine lỗi.
+     */
+    private fun copyUriToCache(app: Application, uri: Uri, name: String): File {
+        val tmp = File(app.cacheDir, "ocr_src." + name.substringAfterLast('.', "bin"))
+        val input = try {
+            app.contentResolver.openInputStream(uri)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            null
+        } ?: error("Không mở được file đã chọn (quyền truy cập đã bị thu hồi). Hãy chọn lại file.")
+        try {
+            input.use { i -> tmp.outputStream().use { i.copyTo(it) } }
+        } catch (e: CancellationException) {
+            tmp.delete()
+            throw e
+        } catch (e: Exception) {
+            tmp.delete()
+            error("Không sao chép được file đã chọn (${translateOcrReason(e)}). Hãy thử chọn lại file.")
+        }
+        if (!tmp.exists() || tmp.length() == 0L) {
+            tmp.delete()
+            error("File đã chọn trống (0 byte) nên không đọc được. Hãy kiểm tra file còn mở được không.")
+        }
+        return tmp
+    }
+
     /** Đọc file vừa chọn (chưa lưu) rồi tách thông tin. */
     fun analyzeUri(uri: Uri, onDone: (Result<Analysis>) -> Unit) {
         viewModelScope.launch {
             ocrBusy = true
+            val app = getApplication<Application>()
+            val name = runCatching { store.displayName(uri) }.getOrNull() ?: "tep"
             val res = runCatching {
-                val app = getApplication<Application>()
-                val (name, f) = withContext(Dispatchers.IO) {
-                    val n = store.displayName(uri) ?: "tep"
-                    val tmp = File(app.cacheDir, "ocr_src." + n.substringAfterLast('.', "bin"))
-                    app.contentResolver.openInputStream(uri)!!.use { i -> tmp.outputStream().use { i.copyTo(it) } }
-                    n to tmp
-                }
+                val f = withContext(Dispatchers.IO) { copyUriToCache(app, uri, name) }
                 try {
                     Extractor.analyze(app, f, name, types.value, issuersList.value)
                 } finally {
                     f.delete()
                 }
             }
+            // Ghi lại lỗi gần nhất (tên file + giai đoạn + lý do từng engine)
+            // để màn Kiểm tra nhận diện hiện ra cho user chụp gửi lại.
+            res.onFailure { OcrFailureLog.recordError(app, name, it) }
             ocrBusy = false
             onDone(res)
         }
@@ -378,13 +409,37 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun analyzeExisting(doc: Doc, onDone: (Result<Analysis>) -> Unit) {
         viewModelScope.launch {
             ocrBusy = true
+            val app = getApplication<Application>()
             val res = runCatching {
-                val name = doc.fileName ?: error("Văn bản chưa có file đính kèm.")
-                val f = store.attachFile(doc.id, name)
+                val fileName = doc.fileName ?: error("Văn bản chưa có file đính kèm.")
+                val f = store.attachFile(doc.id, fileName)
                 if (!f.exists()) error("Không tìm thấy file đính kèm.")
-                Extractor.analyze(getApplication(), f, name, types.value, issuersList.value)
+                Extractor.analyze(app, f, fileName, types.value, issuersList.value)
             }
+            res.onFailure { OcrFailureLog.recordError(app, doc.fileName ?: "tep", it) }
             ocrBusy = false
+            onDone(res)
+        }
+    }
+
+    /**
+     * Thử nhận diện trên 1 file PDF user chọn — chạy pipeline từng bước
+     * (text layer → Tesseract → ML Kit) để xem gãy ở bước nào. Kết quả
+     * từng bước trả về qua onDone; bản thân lần thử này KHÔNG ghi vào
+     * "lỗi nhận diện gần nhất" (đó là chỗ của lần nhận diện thật).
+     */
+    fun probeOcrFile(uri: Uri, onDone: (Result<List<OcrProbeStep>>) -> Unit) {
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val name = runCatching { store.displayName(uri) }.getOrNull() ?: "tep"
+            val res = runCatching {
+                val f = withContext(Dispatchers.IO) { copyUriToCache(app, uri, name) }
+                try {
+                    runOcrProbe(app, f, name)
+                } finally {
+                    f.delete()
+                }
+            }
             onDone(res)
         }
     }
