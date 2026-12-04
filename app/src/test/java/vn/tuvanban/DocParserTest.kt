@@ -265,4 +265,29 @@ class DocParserTest {
         assertTrue(p.title?.contains("giảm nhẹ trách nhiệm hình sự") == true)
         assertEquals("Tòa án nhân dân tối cao", p.issuer)
     }
+
+    @Test
+    fun citationAndTimeLinesSkippedForDate() {
+        // Hồi quy: CITATION_OR_TIME từng thừa 1 dấu ')' cuối mẫu nên
+        // object DocParser không khởi tạo được (PatternSyntaxException →
+        // ExceptionInInitializerError) và mọi lần nhận diện ở form đều gãy.
+        // Dòng trích dẫn và dòng có dấu giờ chứa ngày khác phải bị bỏ qua
+        // khi tìm ngày ban hành; ngày lấy phải là ngày trên dòng "Hà Nội, ...".
+        val s = """
+            HỘI ĐỒNG THẨM PHÁN
+            TÒA ÁN NHÂN DÂN TỐI CAO
+            Căn cứ Nghị định số 30/2020/NĐ-CP ngày 30 tháng 3 năm 2020;
+            Ảnh chụp lúc 10:30 ngày 01 tháng 01 năm 2026
+            Số: 04/2025/NQ-HĐTP
+            CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM
+            Độc lập - Tự do - Hạnh phúc
+            Hà Nội, ngày 30 tháng 9 năm 2025
+            NGHỊ QUYẾT
+            Hướng dẫn áp dụng một số quy định của Bộ luật Tố tụng hình sự
+            Điều 1. Phạm vi điều chỉnh
+        """.trimIndent()
+        val p = DocParser.parse(s, types, listOf("Tòa án nhân dân tối cao"))
+        assertEquals("04/2025/NQ-HĐTP", p.code)
+        assertEquals("2025-09-30", p.date)
+    }
 }
