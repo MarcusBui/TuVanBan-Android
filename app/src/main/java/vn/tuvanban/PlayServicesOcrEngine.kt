@@ -11,6 +11,7 @@ import android.os.ParcelFileDescriptor
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.File
 import kotlin.coroutines.resume
@@ -48,7 +49,15 @@ class PlayServicesOcrEngine : OcrEngine {
     override val name: String = "ML Kit OCR (Play Services)"
 
     override suspend fun ocrPage(file: File, pageIndex: Int): String {
-        val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        // Mở file có thể lỗi (file bị xóa giữa chừng, file hỏng...) —
+        // báo lỗi riêng rõ ràng, không để rơi vào message chung.
+        val pfd = try {
+            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            error("Không mở được file PDF để OCR (file có thể đã bị xóa hoặc hỏng).")
+        }
         val renderer = try {
             PdfRenderer(pfd)
         } catch (e: Exception) {

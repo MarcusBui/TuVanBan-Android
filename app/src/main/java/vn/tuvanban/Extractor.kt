@@ -74,8 +74,11 @@ object Extractor {
      * OCR có fallback lúc chạy (runtime): thử engine chính Tesseract trước;
      * nếu prepare/OCR lỗi (chưa tải được model, thiếu .so...) thì rớt về
      * ML Kit qua Play Services (chỉ khi máy có Play Services); cả hai đều
-     * lỗi thì ném lỗi tiếng Việt chung (chi tiết đã ghi Logcat, không để
-     * mã lỗi thô của thư viện lọt ra UI — xem friendlyOcrError ở
+     * lỗi thì ném [OcrEnginesFailedException] mang theo lý do riêng của
+     * từng engine (đã dịch ra tiếng Việt) — AppViewModel ghi lại làm "lỗi
+     * nhận diện gần nhất" để màn chẩn đoán hiện ra, thay vì chỉ thấy câu
+     * chung chung. Message của exception vẫn là câu chung thân thiện như
+     * cũ nên màn sửa văn bản không đổi gì (xem friendlyOcrError ở
      * EditScreen.kt).
      *
      * Khác Law Viewer: OcrEngines.load() của Law Viewer chỉ fallback lúc
@@ -100,8 +103,9 @@ object Extractor {
         }
         val mlkit = OcrEngines.mlKit(context)
         if (!mlkit.isAvailable) {
+            val tessReason = tessError?.let { translateOcrReason(it) } ?: "không rõ nguyên nhân"
             Log.e("Extractor", "Không có engine OCR dự phòng (thiếu Play Services). Lỗi Tesseract: ${tessError?.message}")
-            error("Không nhận diện được file này. Hãy kiểm tra mạng rồi thử lại, hoặc nhập thông tin bằng tay.")
+            throw OcrEnginesFailedException(kind, tessReason, "không dùng được vì thiếu Play Services")
         }
         try {
             mlkit.prepare(context)
@@ -109,13 +113,11 @@ object Extractor {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            val tessMsg = tessError?.let { "${it.javaClass.simpleName}: ${it.message}" } ?: "không rõ"
-            val mlMsg = "${e.javaClass.simpleName}: ${e.message}"
-            // Mã lỗi thô của thư viện (vd "k3.R0" của ML Kit) chỉ ghi vào Logcat
-            // — user không đọc được mã đó, màn hình chỉ hiện câu tiếng Việt
-            // chung chung (xem thêm friendlyOcrError ở EditScreen.kt).
-            Log.e("Extractor", "Cả 2 engine OCR đều thất bại. Tesseract lỗi ($tessMsg); ML Kit lỗi ($mlMsg).", e)
-            error("Không nhận diện được file này. Hãy kiểm tra file còn mở được không, hoặc nhập thông tin bằng tay.")
+            val tessReason = tessError?.let { translateOcrReason(it) } ?: "không rõ nguyên nhân"
+            val mlReason = translateOcrReason(e)
+            // Chi tiết vẫn ghi Logcat đầy đủ để đối chiếu kỹ thuật.
+            Log.e("Extractor", "Cả 2 engine OCR đều thất bại. Tesseract lỗi (${tessError?.javaClass?.simpleName}: ${tessError?.message}); ML Kit lỗi (${e.javaClass.simpleName}: ${e.message}).", e)
+            throw OcrEnginesFailedException(kind, tessReason, mlReason)
         }
     }
 

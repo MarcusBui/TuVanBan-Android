@@ -14,6 +14,7 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -191,15 +192,35 @@ class TesseractOcrEngine(context: Context) : OcrEngine {
 
     override suspend fun ocrPages(file: File, indices: List<Int>): String =
         withContext(Dispatchers.Default) {
-            val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+            // Mở file có thể lỗi (file bị xóa giữa chừng, file hỏng...) —
+            // phải báo lỗi riêng rõ ràng, không để rơi vào message chung
+            // rồi tưởng là engine OCR lỗi.
+            val pfd = try {
+                ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                error("Không mở được file PDF để OCR (file có thể đã bị xóa hoặc hỏng).")
+            }
             val renderer = try {
                 PdfRenderer(pfd)
             } catch (e: Exception) {
                 pfd.close()
                 error("Không mở được file PDF.")
             }
-            // Init 1 lần cho cả đợt, recycle() sau cùng để không rò bộ nhớ native.
-            val api = TessBaseAPI()
+            // Nạp thư viện native có thể lỗi (UnsatisfiedLinkError) — trước
+            // đây nó ném ra ngoài mà không đóng renderer/pfd (rò tài nguyên).
+            val api = try {
+                TessBaseAPI()
+            } catch (e: CancellationException) {
+                renderer.close()
+                pfd.close()
+                throw e
+            } catch (e: Throwable) {
+                renderer.close()
+                pfd.close()
+                error("Không nạp được thư viện Tesseract (${translateOcrReason(e)}).")
+            }
             try {
                 if (renderer.pageCount == 0) error("PDF không có trang nào.")
                 // datapath = filesDir (chứa thư mục con tessdata/vie.traineddata).

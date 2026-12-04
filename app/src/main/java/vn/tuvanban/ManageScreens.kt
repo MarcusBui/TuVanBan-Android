@@ -391,12 +391,31 @@ fun OcrCheckScreen(vm: AppViewModel) {
     val scope = rememberCoroutineScope()
     var running by remember { mutableStateOf(false) }
     var results by remember { mutableStateOf<List<OcrCheck>?>(null) }
+    // Lỗi nhận diện gần nhất (ghi lại khi nhận diện thật thất bại) — để
+    // user chụp màn này là biết ngay gãy ở đâu, khỏi đoán.
+    var lastError by remember { mutableStateOf<LastOcrError?>(null) }
+    // Thử nhận diện trên file thật, từng bước.
+    var probeRunning by remember { mutableStateOf(false) }
+    var probeSteps by remember { mutableStateOf<List<OcrProbeStep>?>(null) }
+    var probeError by remember { mutableStateOf("") }
+    val probePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            probeRunning = true
+            probeSteps = null
+            probeError = ""
+            vm.probeOcrFile(uri) { r ->
+                r.onSuccess { probeSteps = it }.onFailure { probeError = it.message ?: "Lỗi không rõ" }
+                probeRunning = false
+            }
+        }
+    }
 
     fun run() {
         if (running) return
         running = true
         scope.launch {
             results = runOcrDiagnostics(ctx.applicationContext)
+            lastError = OcrFailureLog.load(ctx.applicationContext)
             running = false
         }
     }
@@ -427,22 +446,7 @@ fun OcrCheckScreen(vm: AppViewModel) {
                 SectionCard(title = "Kết quả kiểm tra") {
                     list.forEachIndexed { idx, r ->
                         if (idx > 0) HorizontalDivider(color = CardBorder.copy(alpha = 0.6f))
-                        Row(
-                            Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Icon(
-                                if (r.ok) Icons.Filled.CheckCircle else Icons.Filled.Error,
-                                contentDescription = null,
-                                tint = if (r.ok) Brand else Danger,
-                                modifier = Modifier.size(22.dp),
-                            )
-                            Column(Modifier.weight(1f)) {
-                                Text(r.label, fontWeight = FontWeight.SemiBold, color = Ink)
-                                Text(r.detail, style = MaterialTheme.typography.bodySmall, color = Muted)
-                            }
-                        }
+                        OcrResultRow(r.ok, r.label, r.detail)
                     }
                 }
             }
@@ -454,6 +458,101 @@ fun OcrCheckScreen(vm: AppViewModel) {
             ) {
                 Text(if (running) "Đang kiểm tra..." else "Kiểm tra lại")
             }
+
+            SectionCard(title = "Lỗi nhận diện gần nhất") {
+                val err = lastError
+                if (err == null) {
+                    Text(
+                        "Chưa ghi nhận lần nhận diện nào bị lỗi.",
+                        color = Muted,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                } else {
+                    Text("File: ${err.fileName}", fontWeight = FontWeight.SemiBold, color = Ink)
+                    Text(
+                        "Lúc: ${formatOcrTime(err.timeMs)}  •  Gãy ở: ${err.stage}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Muted,
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = DangerSoft,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            err.detail,
+                            color = Danger,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(10.dp),
+                        )
+                    }
+                }
+            }
+
+            SectionCard(title = "Thử nhận diện trên file thật") {
+                Text(
+                    "Chọn 1 file PDF để chạy thử từng bước: text layer → Tesseract → " +
+                        "ML Kit. Khác với kiểm tra ở trên (chỉ hỏi engine có khởi động " +
+                        "được không), đây là chạy OCR thật trên file nên mới thấy gãy ở bước nào.",
+                    color = Muted,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                OutlinedButton(
+                    onClick = { probePicker.launch(arrayOf("application/pdf")) },
+                    enabled = !probeRunning,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                ) {
+                    Text(if (probeRunning) "Đang thử từng bước..." else "Chọn file PDF để thử...")
+                }
+                if (probeRunning) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp, color = Brand)
+                        Text("Đang chạy thử, vui lòng đợi...", color = Muted)
+                    }
+                }
+                if (probeError.isNotEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = DangerSoft,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            probeError,
+                            color = Danger,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(10.dp),
+                        )
+                    }
+                }
+                probeSteps?.let { steps ->
+                    steps.forEachIndexed { idx, s ->
+                        if (idx > 0) HorizontalDivider(color = CardBorder.copy(alpha = 0.6f))
+                        OcrResultRow(s.ok, s.label, s.detail)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Một dòng kết quả chẩn đoán / thử nhận diện: icon ✓/✗ + nhãn + chi tiết. */
+@Composable
+private fun OcrResultRow(ok: Boolean, label: String, detail: String) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(
+            if (ok) Icons.Filled.CheckCircle else Icons.Filled.Error,
+            contentDescription = null,
+            tint = if (ok) Brand else Danger,
+            modifier = Modifier.size(22.dp),
+        )
+        Column(Modifier.weight(1f)) {
+            Text(label, fontWeight = FontWeight.SemiBold, color = Ink)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = Muted)
         }
     }
 }
