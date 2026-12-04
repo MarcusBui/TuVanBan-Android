@@ -389,17 +389,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             ocrBusy = true
             val app = getApplication<Application>()
             val name = runCatching { store.displayName(uri) }.getOrNull() ?: "tep"
+            var kept: String? = null
             val res = runCatching {
                 val f = withContext(Dispatchers.IO) { copyUriToCache(app, uri, name) }
                 try {
                     Extractor.analyze(app, f, name, types.value, issuersList.value)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    // Giữ lại bản copy để màn chẩn đoán thử lại được mà không
+                    // cần chọn lại file (file mới chọn chưa lưu nên không còn
+                    // ở đâu khác sau khi bản copy này bị xóa).
+                    kept = withContext(Dispatchers.IO) { keepFailedCopy(app, f, name) }
+                    throw e
                 } finally {
                     f.delete()
                 }
             }
             // Ghi lại lỗi gần nhất (tên file + giai đoạn + lý do từng engine)
             // để màn Kiểm tra nhận diện hiện ra cho user chụp gửi lại.
-            res.onFailure { OcrFailureLog.recordError(app, name, it) }
+            res.onFailure { OcrFailureLog.recordError(app, name, it, keptFile = kept) }
             ocrBusy = false
             onDone(res)
         }
@@ -416,7 +425,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (!f.exists()) error("Không tìm thấy file đính kèm.")
                 Extractor.analyze(app, f, fileName, types.value, issuersList.value)
             }
-            res.onFailure { OcrFailureLog.recordError(app, doc.fileName ?: "tep", it) }
+            res.onFailure { OcrFailureLog.recordError(app, doc.fileName ?: "tep", it, docId = doc.id) }
             ocrBusy = false
             onDone(res)
         }
@@ -439,6 +448,60 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 } finally {
                     f.delete()
                 }
+            }
+            onDone(res)
+        }
+    }
+
+    /**
+     * Giữ lại bản copy của file vừa nhận diện lỗi để màn chẩn đoán thử lại
+     * được mà không cần chọn lại file. Chỉ giữ 1 file mới nhất (xóa bản cũ).
+     * Trả tên file đã giữ, null nếu giữ không được. Không ném lỗi.
+     */
+    private fun keepFailedCopy(app: Application, f: File, name: String): String? {
+        return try {
+            val ext = name.substringAfterLast('.', "bin").lowercase()
+                .takeIf { it.isNotEmpty() && it.length <= 10 && it.all { c -> c.isLetterOrDigit() } } ?: "bin"
+            app.filesDir.listFiles()?.filter { it.name.startsWith("ocr_last_failed.") }?.forEach { it.delete() }
+            val kept = File(app.filesDir, "ocr_last_failed.$ext")
+            if (!f.renameTo(kept)) {
+                f.copyTo(kept, overwrite = true)
+                f.delete()
+            }
+            kept.name.takeIf { kept.exists() && kept.length() > 0 }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * File của lần lỗi gần nhất còn lấy được để thử lại (bản copy giữ lại,
+     * hoặc file đính kèm của văn bản đã lưu). Chỉ nhận file PDF (probe chỉ
+     * thử được PDF). Null khi không còn file nào.
+     */
+    fun resolveLastFailedFile(err: LastOcrError): Pair<File, String>? {
+        val app = getApplication<Application>()
+        if (err.fileName.endsWith(".pdf", ignoreCase = true)) {
+            if (err.keptFile.isNotEmpty()) {
+                val f = File(app.filesDir, err.keptFile)
+                if (f.exists() && f.length() > 0) return f to err.fileName
+            }
+            if (err.docId.isNotEmpty()) {
+                val f = store.attachFile(err.docId, err.fileName)
+                if (f.exists() && f.length() > 0) return f to err.fileName
+            }
+        }
+        return null
+    }
+
+    /** Thử nhận diện lại file của lần lỗi gần nhất, không cần chọn lại. */
+    fun probeLastFailed(err: LastOcrError, onDone: (Result<List<OcrProbeStep>>) -> Unit) {
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val res = runCatching {
+                val (f, name) = resolveLastFailedFile(err)
+                    ?: error("Không còn file của lần lỗi gần nhất để thử lại. Hãy chọn file để thử.")
+                runOcrProbe(app, f, name)
             }
             onDone(res)
         }

@@ -22,6 +22,10 @@ data class LastOcrError(
     val timeMs: Long,
     val stage: String,
     val detail: String,
+    /** Id văn bản đã lưu (khi lỗi từ "Nhận diện lại" file đính kèm) — "" nếu file mới chọn chưa lưu. */
+    val docId: String = "",
+    /** Tên bản copy giữ lại trong filesDir khi nhận diện file mới chọn bị lỗi — "" nếu không giữ được. */
+    val keptFile: String = "",
 )
 
 /**
@@ -44,27 +48,44 @@ object OcrFailureLog {
     private const val FILE_NAME = "ocr_last_error.json"
 
     /** Ghi đè bản ghi lỗi gần nhất (chỉ giữ 1 lần lỗi mới nhất). Không ném lỗi. */
-    fun record(context: Context, fileName: String, stage: String, detail: String) {
+    fun record(
+        context: Context,
+        fileName: String,
+        stage: String,
+        detail: String,
+        docId: String? = null,
+        keptFile: String? = null,
+    ) {
         runCatching {
             val json = org.json.JSONObject()
                 .put("fileName", fileName)
                 .put("timeMs", System.currentTimeMillis())
                 .put("stage", stage)
                 .put("detail", detail)
+                .put("docId", docId ?: "")
+                .put("keptFile", keptFile ?: "")
             File(context.filesDir, FILE_NAME).writeText(json.toString())
         }
     }
 
     /** Ghi lỗi từ một exception nhận diện — tự suy ra giai đoạn + lý do. */
-    fun recordError(context: Context, fileName: String, e: Throwable) {
+    fun recordError(
+        context: Context,
+        fileName: String,
+        e: Throwable,
+        docId: String? = null,
+        keptFile: String? = null,
+    ) {
         when (e) {
             is OcrEnginesFailedException -> record(
                 context,
                 fileName,
                 e.kind,
                 "Tesseract: ${e.tessReason}\nML Kit: ${e.mlReason}",
+                docId,
+                keptFile,
             )
-            else -> record(context, fileName, "Nhận diện", translateOcrReason(e))
+            else -> record(context, fileName, "Nhận diện", translateOcrReason(e), docId, keptFile)
         }
     }
 
@@ -79,6 +100,8 @@ object OcrFailureLog {
                 timeMs = json.optLong("timeMs", 0L),
                 stage = json.optString("stage", ""),
                 detail = json.optString("detail", ""),
+                docId = json.optString("docId", ""),
+                keptFile = json.optString("keptFile", ""),
             ).takeIf { it.fileName.isNotEmpty() && it.timeMs > 0 }
         } catch (_: Exception) {
             null
