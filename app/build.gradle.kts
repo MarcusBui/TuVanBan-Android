@@ -18,8 +18,11 @@ android {
         applicationId = "vn.tuvanban"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 10000
+        versionName = "1.0.0"
+        // versionCode = major*10000 + minor*100 + patch (như QLHS: 1.4.0 =
+        // 10400) — mã này chỉ tăng, không giảm, để APK mới cài đè được
+        // bản cũ và nút cập nhật trong app so semver đúng.
         // Tesseract4Android kèm .so native cho 4 ABI; chỉ giữ ARM (máy thật)
         // để APK nhẹ — bỏ x86/x86_64 (chỉ có trên giả lập).
         ndk {

@@ -3,6 +3,8 @@
 
     <!-- Tải model OCR tiếng Việt `vie.traineddata` 1 lần lúc OCR đầu tiên. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Tự cập nhật trong app: mở trình cài đặt hệ thống cho APK đã tải. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:allowBackup="true"

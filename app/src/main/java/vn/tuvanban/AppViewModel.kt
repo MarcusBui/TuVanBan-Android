@@ -107,6 +107,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var backupReminderDismissed by mutableStateOf(false)
 
+    // ---- cập nhật phiên bản trong app (AppUpdater, như QLHS Android) ----
+    var updateStatus by mutableStateOf("Chưa kiểm tra.")
+        private set
+    var updateInfo by mutableStateOf<AppUpdater.UpdateInfo?>(null)
+        private set
+    var updateBusy by mutableStateOf(false)
+        private set
+
     // ---- dữ liệu Room (luồng, không load hết vào RAM) ----
     val types: StateFlow<List<String>> = repo.typesFlow()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -149,6 +157,64 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // Màn hình danh sách sẽ tự làm mới khi Room có dữ liệu.
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { repo.migrateIfNeeded() }
+        }
+    }
+
+    // ====================================================================== cập nhật phiên bản
+
+    /** Nút "Kiểm tra cập nhật": hỏi GitHub Releases xem có bản mới không. */
+    fun checkUpdate() {
+        if (updateBusy) return
+        viewModelScope.launch {
+            updateBusy = true
+            updateStatus = "Đang kiểm tra…"
+            try {
+                val info = AppUpdater.checkUpdate(getApplication())
+                updateInfo = if (info.available) info else null
+                updateStatus = when {
+                    info.error.isNotEmpty() -> "Không kiểm tra được: ${info.error}"
+                    info.signatureMismatch ->
+                        "Bản đang cài được ký bằng khóa khác với bản phát hành. " +
+                            "Sao lưu dữ liệu rồi gỡ app, cài bản release một lần — " +
+                            "sau đó mới cập nhật trong app được."
+                    info.noApk -> "Chưa có bản APK mới."
+                    info.available -> "Có bản mới: ${info.version} (đang dùng ${info.currentVersion})."
+                    else -> "Đã dùng bản mới nhất (${info.currentVersion})."
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                updateStatus = "Không kiểm tra được: ${e.message ?: "Lỗi mạng"}"
+            } finally {
+                updateBusy = false
+            }
+        }
+    }
+
+    /** Nút "Cập nhật ngay": tải APK bản mới rồi mở trình cài đặt. */
+    fun installUpdate() {
+        if (updateBusy) return
+        viewModelScope.launch {
+            updateBusy = true
+            try {
+                AppUpdater.installUpdate(getApplication(), updateInfo) { updateStatus = it }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                updateStatus = "Không cập nhật được: ${e.message ?: "Lỗi không rõ"}"
+            } finally {
+                updateBusy = false
+            }
+        }
+    }
+
+    /** DownloadManager báo tải APK xong (MainActivity gọi). */
+    fun onApkDownloadComplete(downloadId: Long) {
+        viewModelScope.launch {
+            when (val res = AppUpdater.finishDownload(getApplication(), downloadId)) {
+                is AppUpdater.DownloadFinish.Done -> updateStatus = res.statusText
+                AppUpdater.DownloadFinish.Ignored -> {}
+            }
         }
     }
 
