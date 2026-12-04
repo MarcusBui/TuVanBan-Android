@@ -44,7 +44,7 @@ object DocParser {
     /** Dòng mở đầu thân văn bản — ngày sau dòng này không còn là ngày ban hành (port QLVB). */
     private val BODY_START = Regex("(?iu)^(k[íi]nh\\s*g[ửu]i|c[ăa]n\\s*c[ứu]|th[ựư]c\\s*hi[ệe]n|theo\\s*đ[ềe]\\s*ngh[ịi]|đ[ểe]\\s*đ[ảa]m\\s*b[ảa]o|x[ée]t\\s*đ[ềe]\\s*ngh[ịi]|n[ơo]i\\s*nh[ậa]n|[I1]\\.\\s|[ĐD]i[ềe]u\\s*1\\b)")
     /** Dòng trích dẫn hoặc dấu giờ chụp ảnh — bỏ qua khi tìm ngày ban hành (port QLVB). */
-    private val CITATION_OR_TIME = Regex("(?iu)c[ăa]n\\s*c[ứu]|th[ôo]ng\\s*t[ưư]\\s*s[ốô]|ngh[ịi]\\s*đ[ịi]nh\\s*s[ốô]|quy[ếe]t\\s*đ[ịi]nh\\s*s[ốô]|k[ếe]\\s*ho[ạa]ch\\s*s[ốô]|c[ôo]ng\\s*v[ăa]n\\s*s[ốô]|tr[ưư][ớo]c\\s*ng[aà]y|t[ừu]\\s*ng[aà]y|đ[ếe]n\\s*ng[aà]y|\\b\\d{1,2}:\\d{2}\\b)")
+    private val CITATION_OR_TIME = Regex("(?iu)c[ăa]n\\s*c[ứu]|th[ôo]ng\\s*t[ưư]\\s*s[ốô]|ngh[ịi]\\s*đ[ịi]nh\\s*s[ốô]|quy[ếe]t\\s*đ[ịi]nh\\s*s[ốô]|k[ếe]\\s*ho[ạa]ch\\s*s[ốô]|c[ôo]ng\\s*v[ăa]n\\s*s[ốô]|tr[ưư][ớo]c\\s*ng[aà]y|t[ừu]\\s*ng[aà]y|đ[ếe]n\\s*ng[aà]y|\\b\\d{1,2}:\\d{2}\\b")
     private val KINK_GUI = Regex("(?iu)k[íi]nh\\s*g[ửu]i")
 
     private val STOP = listOf("căn cứ", "theo ", "kính gửi", "điều ", "xét ", "thực hiện", "nơi nhận")
