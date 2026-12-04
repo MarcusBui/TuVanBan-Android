@@ -13,6 +13,12 @@ jobs:
         with:
           gradle-version: 8.7
 
+      # Chạy unit test trước khi build — để lỗi như regex CITATION_OR_TIME
+      # thừa dấu ")" (PR #11) bị CI bắt ngay, không lọt tới tay người dùng.
+      # Không cần keystore nên chạy trên mọi push (kể cả PR).
+      - name: Chạy unit test
+        run: gradle testDebugUnitTest --no-daemon
+
       - name: Prepare Release Keystore
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -50,3 +56,27 @@ jobs:
         with:
           name: tu-van-ban-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+
+      # Phát hành APK: chỉ chạy khi push tag v* (vd: v1.0.0).
+      # Tải app-release.apk lên đúng release của tag đó để nút cập nhật
+      # trong app tải được (theo mẫu workflow build-android-apk.yml của
+      # repo QLHS: release đã có thì upload --clobber, chưa có thì tạo mới;
+      # || phòng 2 workflow cùng tạo). Chỉ chạy khi build release
+      # (có keystore); bản debug không lên Release.
+      - name: Tải APK lên GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') && env.HAS_KEYSTORE == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          APK="app/build/outputs/apk/release/app-release.apk"
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            echo "Release $TAG_NAME đã có sẵn, tải APK lên release đó."
+            gh release upload "$TAG_NAME" --clobber "$APK"
+          else
+            gh release create "$TAG_NAME" \
+              --title "Tủ văn bản $TAG_NAME" \
+              --notes "Bản phát hành tự động từ tag $TAG_NAME. Cài file .apk lần đầu; các bản sau app sẽ tự cập nhật tại chỗ (sau khi chuyển sang bản release)." \
+              "$APK" || gh release upload "$TAG_NAME" --clobber "$APK"
+          fi
