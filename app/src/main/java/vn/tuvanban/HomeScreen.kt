@@ -40,6 +40,8 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -57,6 +59,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
@@ -80,6 +83,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -465,22 +469,20 @@ private fun MoreScreen(vm: AppViewModel) {
             )
         }
 
+        // Giới thiệu & bản quyền — gọn như QLHS Android: tên app + phiên
+        // bản + bản quyền + liên hệ, không đoạn dài. Phiên bản lấy từ
+        // PackageManager (AppUpdater) thay vì ghi cứng, khỏi lệch như
+        // trước (mục này từng ghi 1.0.0 trong khi build.gradle.kts là 1.1.0).
         SectionCard(title = "Giới thiệu & Bản quyền") {
+            val ctx = LocalContext.current
+            val versionName = remember { AppUpdater.appVersionName(ctx.applicationContext) }
             Text(
-                "Tủ văn bản 1.0.0 (Android)",
+                "Tủ văn bản $versionName (Android)",
                 fontWeight = FontWeight.SemiBold,
                 color = Ink,
             )
             Text(
-                "Bản quyền thuộc về Bùi Tiên Sinh — PC01 Cà Mau. Chỉ sử dụng trên " +
-                    "thiết bị đã được cấp khóa TVB1. Không sao chép, phân phối hay " +
-                    "bán lại khi chưa được phép.",
-                color = Muted,
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Text(
-                "Dữ liệu chỉ lưu trên thiết bị. Gỡ ứng dụng sẽ mất dữ liệu — " +
-                    "hãy sao lưu định kỳ.",
+                "Bản quyền: Bùi Tiên Sinh — PC01 Cà Mau",
                 color = Muted,
                 style = MaterialTheme.typography.bodySmall,
             )
@@ -489,6 +491,35 @@ private fun MoreScreen(vm: AppViewModel) {
                 color = Muted,
                 style = MaterialTheme.typography.bodySmall,
             )
+            HorizontalDivider(color = CardBorder)
+            // Cập nhật phiên bản — như mục "Cập nhật phần mềm" bên QLHS
+            // Android: 1 nút kiểm tra + 1 dòng trạng thái; có bản mới thì
+            // hiện thêm nút "Cập nhật ngay" (tải APK từ GitHub Releases
+            // rồi cài đè tại chỗ, không cần gỡ bản cũ).
+            Text(
+                vm.updateStatus,
+                color = Muted,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            OutlinedButton(
+                onClick = { vm.checkUpdate() },
+                enabled = !vm.updateBusy,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(10.dp),
+            ) {
+                Text(if (vm.updateBusy) "Đang kiểm tra..." else "↻ Kiểm tra cập nhật")
+            }
+            if (vm.updateInfo != null) {
+                Button(
+                    onClick = { vm.installUpdate() },
+                    enabled = !vm.updateBusy,
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Brand, contentColor = Color.White),
+                ) {
+                    Text("⬆ Cập nhật ngay")
+                }
+            }
         }
     }
 }

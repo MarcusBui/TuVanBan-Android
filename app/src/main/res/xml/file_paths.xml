@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
     <cache-path name="open" path="open/" />
+    <!-- Updater trong app: APK tải về nằm ở getExternalFilesDir(DOWNLOADS) -->
+    <external-files-path name="apk_downloads" path="Download/" />
 </paths>
