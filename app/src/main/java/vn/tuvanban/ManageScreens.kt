@@ -410,6 +410,12 @@ fun OcrCheckScreen(vm: AppViewModel) {
         }
     }
 
+    // File của lần lỗi gần nhất còn lấy được để thử lại mà không cần chọn
+    // lại (bản copy giữ lại khi nhận diện lỗi, hoặc file đính kèm của văn
+    // bản đã lưu) — null thì ẩn nút thử lại.
+    val lastErr = lastError
+    val lastFailed = lastErr?.let { vm.resolveLastFailedFile(it) }
+
     fun run() {
         if (running) return
         running = true
@@ -498,12 +504,37 @@ fun OcrCheckScreen(vm: AppViewModel) {
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 OutlinedButton(
-                    onClick = { probePicker.launch(arrayOf("application/pdf")) },
+                    // Lọc "*/*" như picker của form Thêm/Sửa văn bản (EditScreen):
+                    // lọc "application/pdf" làm trình chọn file XÁM file PDF mà
+                    // provider báo MIME khác — thường gặp "application/octet-stream"
+                    // với file tải từ Zalo/Telegram hoặc tên có dấu/nhiều dấu chấm
+                    // (vd "Nghị quyết 04.2025.NQ-HĐTP_30.09.2025.pdf"): user thấy
+                    // file trong danh sách mà không bấm chọn được. Đuôi .pdf đã
+                    // được kiểm tra trong code (runOcrProbe) nên không mất gì.
+                    onClick = { probePicker.launch(arrayOf("*/*")) },
                     enabled = !probeRunning,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(10.dp),
                 ) {
                     Text(if (probeRunning) "Đang thử từng bước..." else "Chọn file PDF để thử...")
+                }
+                if (lastErr != null && lastFailed != null) {
+                    OutlinedButton(
+                        onClick = {
+                            probeRunning = true
+                            probeSteps = null
+                            probeError = ""
+                            vm.probeLastFailed(lastErr) { r ->
+                                r.onSuccess { probeSteps = it }.onFailure { probeError = it.message ?: "Lỗi không rõ" }
+                                probeRunning = false
+                            }
+                        },
+                        enabled = !probeRunning,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Text("Thử lại file lỗi gần nhất")
+                    }
                 }
                 if (probeRunning) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
