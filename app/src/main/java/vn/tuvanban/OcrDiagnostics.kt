@@ -138,10 +138,21 @@ private const val PROBE_MIN_LETTERS = 20
  * ML Kit chưa tải...). Thứ tự giống hệt Extractor: text layer → OCR
  * Tesseract → OCR ML Kit (chỉ khi Tesseract lỗi).
  *
+ * `forceOcr = true` (ép OCR): BỎ QUA text layer dù layer đủ chữ, chạy
+ * thẳng Tesseract → ML Kit. Dùng khi text layer đủ chữ mà nhận diện thật
+ * vẫn lỗi (vd NQ 04/2025: probe thường dừng ở layer nên không kiểm tra
+ * được OCR có chạy được trên file không, và mã lỗi p5.* là của engine
+ * nào) — ép OCR mới thấy từng engine chạy thật ra sao.
+ *
  * File PDF ký số (.signed.pdf) mở như PDF thường (chữ ký chỉ là dải byte
  * đính kèm, PdfBox/PdfRenderer đều đọc được) nên không xử lý riêng.
  */
-suspend fun runOcrProbe(context: Context, file: File, name: String): List<OcrProbeStep> =
+suspend fun runOcrProbe(
+    context: Context,
+    file: File,
+    name: String,
+    forceOcr: Boolean = false,
+): List<OcrProbeStep> =
     withContext(Dispatchers.Default) {
         val app = context.applicationContext
         val out = mutableListOf<OcrProbeStep>()
@@ -187,12 +198,22 @@ suspend fun runOcrProbe(context: Context, file: File, name: String): List<OcrPro
                     val letters = res.letterCount
                     when {
                         letters >= PROBE_MIN_LETTERS && !isGarbageTextLayer(res.fullText) -> {
-                            layerUsable = true
-                            OcrProbeStep(
-                                "Text layer trong PDF",
-                                true,
-                                "Trích được $letters ký tự chữ/số, dùng luôn không cần OCR." + preview(res.fullText),
-                            )
+                            if (forceOcr) {
+                                // Ép OCR: layer đủ dùng nhưng vẫn bỏ qua để
+                                // kiểm tra OCR thật trên file này.
+                                OcrProbeStep(
+                                    "Text layer trong PDF",
+                                    true,
+                                    "Trích được $letters ký tự chữ/số — đang ép OCR nên bỏ qua layer, sẽ OCR lại." + preview(res.fullText),
+                                )
+                            } else {
+                                layerUsable = true
+                                OcrProbeStep(
+                                    "Text layer trong PDF",
+                                    true,
+                                    "Trích được $letters ký tự chữ/số, dùng luôn không cần OCR." + preview(res.fullText),
+                                )
+                            }
                         }
                         letters < PROBE_MIN_LETTERS -> OcrProbeStep(
                             "Text layer trong PDF",

@@ -26,6 +26,12 @@ data class LastOcrError(
     val docId: String = "",
     /** Tên bản copy giữ lại trong filesDir khi nhận diện file mới chọn bị lỗi — "" nếu không giữ được. */
     val keptFile: String = "",
+    /** Lý do riêng của Tesseract (khi lỗi là OcrEnginesFailedException) — "" nếu không có. */
+    val tessReason: String = "",
+    /** Lý do riêng của ML Kit — "" nếu không có. */
+    val mlReason: String = "",
+    /** Kết quả bước text layer của lần nhận diện thật — "" nếu không có / không phải PDF. */
+    val layerInfo: String = "",
 )
 
 /**
@@ -55,6 +61,9 @@ object OcrFailureLog {
         detail: String,
         docId: String? = null,
         keptFile: String? = null,
+        tessReason: String? = null,
+        mlReason: String? = null,
+        layerInfo: String? = null,
     ) {
         runCatching {
             val json = org.json.JSONObject()
@@ -64,6 +73,9 @@ object OcrFailureLog {
                 .put("detail", detail)
                 .put("docId", docId ?: "")
                 .put("keptFile", keptFile ?: "")
+                .put("tessReason", tessReason ?: "")
+                .put("mlReason", mlReason ?: "")
+                .put("layerInfo", layerInfo ?: "")
             File(context.filesDir, FILE_NAME).writeText(json.toString())
         }
     }
@@ -75,17 +87,21 @@ object OcrFailureLog {
         e: Throwable,
         docId: String? = null,
         keptFile: String? = null,
+        layerInfo: String? = null,
     ) {
         when (e) {
             is OcrEnginesFailedException -> record(
                 context,
                 fileName,
                 e.kind,
-                "Tesseract: ${e.tessReason}\nML Kit: ${e.mlReason}",
+                formatEngineReasons(e.tessReason, e.mlReason),
                 docId,
                 keptFile,
+                tessReason = e.tessReason,
+                mlReason = e.mlReason,
+                layerInfo = layerInfo,
             )
-            else -> record(context, fileName, "Nhận diện", translateOcrReason(e), docId, keptFile)
+            else -> record(context, fileName, "Nhận diện", translateOcrReason(e), docId, keptFile, layerInfo = layerInfo)
         }
     }
 
@@ -102,11 +118,26 @@ object OcrFailureLog {
                 detail = json.optString("detail", ""),
                 docId = json.optString("docId", ""),
                 keptFile = json.optString("keptFile", ""),
+                tessReason = json.optString("tessReason", ""),
+                mlReason = json.optString("mlReason", ""),
+                layerInfo = json.optString("layerInfo", ""),
             ).takeIf { it.fileName.isNotEmpty() && it.timeMs > 0 }
         } catch (_: Exception) {
             null
         }
     }
+}
+
+/**
+ * Hai dòng lý do riêng từng engine — dùng chung cho bản ghi lỗi gần nhất
+ * và màn chẩn đoán, để lần sau nhìn là biết mã lỗi (vd "p5.T0") thuộc về
+ * engine nào. Engine nào không chạy (chỉ 1 engine lỗi) thì ghi
+ * "không chạy/không lỗi" ở dòng đó thay vì để trống.
+ */
+fun formatEngineReasons(tessReason: String, mlReason: String): String {
+    val t = tessReason.ifBlank { "không chạy/không lỗi" }
+    val m = mlReason.ifBlank { "không chạy/không lỗi" }
+    return "Tesseract: $t\nML Kit: $m"
 }
 
 /**

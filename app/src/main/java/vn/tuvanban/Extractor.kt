@@ -44,8 +44,24 @@ object Extractor {
     /** Ngưỡng chữ để coi là "có text": dưới ngưỡng này thì coi file là scan. */
     private const val MIN_LETTERS = 20
 
+    /**
+     * Kết quả bước text layer của lần phân tích PDF gần nhất (chỉ để chẩn
+     * đoán): vd "Trích được 3183 ký tự chữ/số, dùng luôn không cần OCR" /
+     * "Chỉ trích được 0 ký tự — file scan hoặc layer trống, cần OCR lại" /
+     * "PdfBox không khởi tạo được, bỏ qua text layer". AppViewModel đọc
+     * giá trị này khi analyze thất bại để ghi vào log lỗi gần nhất — probe
+     * đối chiếu được đường thật có lấy được layer không (vd NQ 04/2025:
+     * probe trích được layer mà form vẫn lỗi). Ghi đè mỗi lần analyze
+     * chạy; app chỉ nhận diện 1 file tại 1 thời điểm nên không lo lẫn.
+     * Rỗng khi không phải PDF hoặc chưa chạy bước layer.
+     */
+    @Volatile
+    var lastLayerInfo: String = ""
+        private set
+
     suspend fun analyze(context: Context, file: File, name: String, types: List<String>, issuers: List<String>): Analysis =
         withContext(Dispatchers.Default) {
+            lastLayerInfo = ""
             val ext = name.substringAfterLast('.', "").lowercase()
             val (text, method) = when (ext) {
                 "docx" -> docxText(file) to "DOCX"
@@ -145,6 +161,7 @@ object Extractor {
             throw e
         } catch (e: Throwable) {
             Log.e("Extractor", "Không khởi tạo được PdfBox, bỏ qua text layer", e)
+            lastLayerInfo = "PdfBox không khởi tạo được, bỏ qua text layer"
             null
         }
         var pageCount = 0
@@ -155,12 +172,20 @@ object Extractor {
                 is PdfExtractResult.Text -> {
                     val text = res.fullText
                     if (res.letterCount >= MIN_LETTERS && !isGarbageTextLayer(text)) {
+                        lastLayerInfo = "Trích được ${res.letterCount} ký tự chữ/số, dùng luôn không cần OCR"
                         return text to "Text layer trong PDF"
+                    }
+                    lastLayerInfo = if (res.letterCount < MIN_LETTERS) {
+                        "Chỉ trích được ${res.letterCount} ký tự — file scan hoặc layer trống, cần OCR lại"
+                    } else {
+                        "Trích được ${res.letterCount} ký tự nhưng là layer rác (nhiều ký tự lạ), cần OCR lại"
                     }
                     Log.i("Extractor", "Bỏ text layer PDF (ít chữ hoặc layer rác), sẽ OCR lại")
                 }
-                is PdfExtractResult.Error ->
+                is PdfExtractResult.Error -> {
+                    lastLayerInfo = "Không trích được layer (${res.message}) — sẽ OCR lại"
                     Log.i("Extractor", "Không trích được text layer PDF, sẽ OCR lại: ${res.message}")
+                }
             }
         }
         if (pageCount <= 0) pageCount = pdfPageCount(f)

@@ -35,6 +35,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -398,12 +399,16 @@ fun OcrCheckScreen(vm: AppViewModel) {
     var probeRunning by remember { mutableStateOf(false) }
     var probeSteps by remember { mutableStateOf<List<OcrProbeStep>?>(null) }
     var probeError by remember { mutableStateOf("") }
+    // Ép OCR: bỏ qua text layer, chạy thẳng Tesseract → ML Kit — để kiểm
+    // tra OCR thật trên file mà text layer đủ chữ nhưng nhận diện thật vẫn
+    // lỗi (vd NQ 04/2025), xem mã lỗi p5.* là của engine nào.
+    var probeForceOcr by remember { mutableStateOf(false) }
     val probePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             probeRunning = true
             probeSteps = null
             probeError = ""
-            vm.probeOcrFile(uri) { r ->
+            vm.probeOcrFile(uri, probeForceOcr) { r ->
                 r.onSuccess { probeSteps = it }.onFailure { probeError = it.message ?: "Lỗi không rõ" }
                 probeRunning = false
             }
@@ -480,17 +485,48 @@ fun OcrCheckScreen(vm: AppViewModel) {
                         style = MaterialTheme.typography.bodySmall,
                         color = Muted,
                     )
+                    // Kết quả bước text layer của lần nhận diện thật — để
+                    // đối chiếu với probe (đường thật có lấy được layer
+                    // không, hay đã phải OCR lại).
+                    if (err.layerInfo.isNotEmpty()) {
+                        Text(
+                            "Text layer: ${err.layerInfo}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Muted,
+                        )
+                    }
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = DangerSoft,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(
-                            err.detail,
-                            color = Danger,
-                            style = MaterialTheme.typography.bodySmall,
+                        Column(
                             modifier = Modifier.padding(10.dp),
-                        )
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            // Lỗi cả 2 engine thì hiện đủ lý do từng engine
+                            // (lấy từ OcrEnginesFailedException) để nhìn là
+                            // biết mã lỗi thuộc về engine nào; lỗi khác thì
+                            // hiện câu chi tiết duy nhất như cũ.
+                            if (err.tessReason.isNotBlank() || err.mlReason.isNotBlank()) {
+                                Text(
+                                    "Tesseract: ${err.tessReason.ifBlank { "không chạy/không lỗi" }}",
+                                    color = Danger,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                Text(
+                                    "ML Kit: ${err.mlReason.ifBlank { "không chạy/không lỗi" }}",
+                                    color = Danger,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            } else {
+                                Text(
+                                    err.detail,
+                                    color = Danger,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -499,10 +535,21 @@ fun OcrCheckScreen(vm: AppViewModel) {
                 Text(
                     "Chọn 1 file PDF để chạy thử từng bước: text layer → Tesseract → " +
                         "ML Kit. Khác với kiểm tra ở trên (chỉ hỏi engine có khởi động " +
-                        "được không), đây là chạy OCR thật trên file nên mới thấy gãy ở bước nào.",
+                        "được không), đây là chạy OCR thật trên file nên mới thấy gãy ở bước nào. " +
+                        "Bật 'ép OCR' để bỏ qua text layer và chạy thẳng Tesseract → ML Kit — " +
+                        "dùng khi text layer đủ chữ mà nhận diện thật vẫn lỗi, để xem OCR có " +
+                        "chạy được trên file không và mã lỗi là của engine nào.",
                     color = Muted,
                     style = MaterialTheme.typography.bodyMedium,
                 )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = probeForceOcr, onCheckedChange = { probeForceOcr = it })
+                    Text(
+                        "Bỏ qua text layer, OCR luôn (ép OCR)",
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
                 OutlinedButton(
                     // Lọc "*/*" như picker của form Thêm/Sửa văn bản (EditScreen):
                     // lọc "application/pdf" làm trình chọn file XÁM file PDF mà
@@ -524,7 +571,7 @@ fun OcrCheckScreen(vm: AppViewModel) {
                             probeRunning = true
                             probeSteps = null
                             probeError = ""
-                            vm.probeLastFailed(lastErr) { r ->
+                            vm.probeLastFailed(lastErr, probeForceOcr) { r ->
                                 r.onSuccess { probeSteps = it }.onFailure { probeError = it.message ?: "Lỗi không rõ" }
                                 probeRunning = false
                             }
