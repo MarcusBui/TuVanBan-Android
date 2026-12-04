@@ -57,4 +57,30 @@ class OcrReasonTest {
         assertEquals("ML Kit lỗi B", e.mlReason)
         assertTrue(e.message!!.startsWith("Không nhận diện được file này"))
     }
+
+    @Test
+    fun rawCodeP5T0Translated() {
+        // Mã mới gặp trên file NQ 04/2025 (13:30 04/12/2026): cùng họ với
+        // "k3.R0" trước đây, hậu tố đổi R0 -> T0.
+        val msg = translateOcrReason(Exception("p5.T0"))
+        assertTrue(msg.contains("p5.T0"))
+        assertTrue(msg.contains("chưa rõ nguyên nhân"))
+    }
+
+    @Test
+    fun formatEngineReasonsTwoLines() {
+        assertEquals(
+            "Tesseract: lỗi A\nML Kit: lỗi B",
+            formatEngineReasons("lỗi A", "lỗi B"),
+        )
+    }
+
+    @Test
+    fun formatEngineReasonsBlankMeansNotRun() {
+        // Chỉ 1 engine lỗi: dòng còn lại ghi rõ là không chạy, không để trống.
+        assertEquals(
+            "Tesseract: không chạy/không lỗi\nML Kit: lỗi B",
+            formatEngineReasons("", "lỗi B"),
+        )
+    }
 }

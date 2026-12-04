@@ -406,9 +406,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     f.delete()
                 }
             }
-            // Ghi lại lỗi gần nhất (tên file + giai đoạn + lý do từng engine)
-            // để màn Kiểm tra nhận diện hiện ra cho user chụp gửi lại.
-            res.onFailure { OcrFailureLog.recordError(app, name, it, keptFile = kept) }
+            // Ghi lại lỗi gần nhất (tên file + giai đoạn + lý do từng engine
+            // + kết quả bước text layer) để màn Kiểm tra nhận diện hiện ra
+            // cho user chụp gửi lại.
+            res.onFailure { OcrFailureLog.recordError(app, name, it, keptFile = kept, layerInfo = Extractor.lastLayerInfo.takeIf { s -> s.isNotEmpty() }) }
             ocrBusy = false
             onDone(res)
         }
@@ -425,7 +426,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (!f.exists()) error("Không tìm thấy file đính kèm.")
                 Extractor.analyze(app, f, fileName, types.value, issuersList.value)
             }
-            res.onFailure { OcrFailureLog.recordError(app, doc.fileName ?: "tep", it, docId = doc.id) }
+            res.onFailure { OcrFailureLog.recordError(app, doc.fileName ?: "tep", it, docId = doc.id, layerInfo = Extractor.lastLayerInfo.takeIf { s -> s.isNotEmpty() }) }
             ocrBusy = false
             onDone(res)
         }
@@ -437,14 +438,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * từng bước trả về qua onDone; bản thân lần thử này KHÔNG ghi vào
      * "lỗi nhận diện gần nhất" (đó là chỗ của lần nhận diện thật).
      */
-    fun probeOcrFile(uri: Uri, onDone: (Result<List<OcrProbeStep>>) -> Unit) {
+    fun probeOcrFile(uri: Uri, forceOcr: Boolean = false, onDone: (Result<List<OcrProbeStep>>) -> Unit) {
         viewModelScope.launch {
             val app = getApplication<Application>()
             val name = runCatching { store.displayName(uri) }.getOrNull() ?: "tep"
             val res = runCatching {
                 val f = withContext(Dispatchers.IO) { copyUriToCache(app, uri, name) }
                 try {
-                    runOcrProbe(app, f, name)
+                    runOcrProbe(app, f, name, forceOcr)
                 } finally {
                     f.delete()
                 }
@@ -495,13 +496,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Thử nhận diện lại file của lần lỗi gần nhất, không cần chọn lại. */
-    fun probeLastFailed(err: LastOcrError, onDone: (Result<List<OcrProbeStep>>) -> Unit) {
+    fun probeLastFailed(err: LastOcrError, forceOcr: Boolean = false, onDone: (Result<List<OcrProbeStep>>) -> Unit) {
         viewModelScope.launch {
             val app = getApplication<Application>()
             val res = runCatching {
                 val (f, name) = resolveLastFailedFile(err)
                     ?: error("Không còn file của lần lỗi gần nhất để thử lại. Hãy chọn file để thử.")
-                runOcrProbe(app, f, name)
+                runOcrProbe(app, f, name, forceOcr)
             }
             onDone(res)
         }
